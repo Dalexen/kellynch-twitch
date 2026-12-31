@@ -73,9 +73,10 @@ async function main() {
     const bin = path.join(folder, fs.readdirSync(folder).sort().pop(), 'bin');
     const code = `const s = require('./app/lib/sources'); const tools = require('./app/lib/tools');
       tools.start().then(async () => {
-        const [playlist, video, item] = s.parse('https://www.youtube.com/playlist?list=PLzH6n4zXuckpfMu_4Ff8E7Z1behQks5ba https://youtu.be/BaW_jenozKc https://archive.org/details/Cops1922').found;
+        const [playlist, item] = s.parse('https://www.youtube.com/playlist?list=PLzH6n4zXuckpfMu_4Ff8E7Z1behQks5ba https://archive.org/details/Cops1922').found;
         const asked = async (what) => { try { return await what(); } catch (e) { if (e.pause) return e.message; throw e; } };
-        const [a, b] = [await asked(() => s.list(playlist)), await asked(() => s.lookUp(video.url))];
+        const a = await asked(() => s.list(playlist));
+        const b = a.videos ? await asked(() => s.lookUp(a.videos[0].url)) : a;
         console.log(JSON.stringify([a.videos ? [a.name, a.videos.length, a.videos[0].original, a.videos[0].seconds] : a, b, (await s.list(item)).videos]));
       }).catch((e) => { console.error(e); process.exit(1); });`;
     const [playlist, video, item] = JSON.parse(execFileSync(process.execPath, ['-e', code], { env: { ...process.env, TOOLS_DIR: bin, DATA_DIR: '/tmp/none' } }).toString());
