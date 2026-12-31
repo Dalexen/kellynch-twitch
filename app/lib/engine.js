@@ -298,13 +298,13 @@ async function place(key, file, { seconds, games, messages, source }) {
   await jf.prepareShow(v.show, { ...c, login: v.login });
   const rel = v.base + path.extname(file);
   jf.makeFolder(path.dirname(jf.full(rel)));
+  const link = v.videoId ? `https://www.twitch.tv/videos/${v.videoId}` : v.kind === 'clip' ? `https://clips.twitch.tv/${v.slug}` : '';
+  // The description first: Jellyfin may look the moment the video appears.
+  await jf.describe({ ...v, seconds, games, link }, rel, file);
+  if (messages && messages.length) jf.write(jf.full(`${v.base}.Chat.en.srt`), chat.subtitles(messages));
+  if (old && old !== rel) fs.rmSync(jf.full(old), { force: true });             // the sound only instead of the video, or the other way round
   fs.renameSync(file, jf.full(rel));
   jf.own(jf.full(rel));
-  if (old && old !== rel) jf.removeFiles(old);
-  const link = v.videoId ? `https://www.twitch.tv/videos/${v.videoId}` : v.kind === 'clip' ? `https://clips.twitch.tv/${v.slug}` : '';
-  await jf.describe({ ...v, seconds, games, link }, rel);
-  const srt = jf.full(`${v.base}.Chat.en.srt`);
-  if (messages && messages.length) jf.write(srt, chat.subtitles(messages));
   change(key, { status: 'done', file: rel, bytes: size(jf.full(rel)), seconds: Math.round(seconds), games, source, savedAt: v.savedAt || new Date().toISOString(), error: '', tries: 0, parts: undefined, changes: undefined, ended: undefined, gone: undefined });
   store.event(source === 'past' && old ? `Swapped in the complete stream: ${label(v)}` : `Saved ${label(v)}`);
   jf.refresh();
@@ -536,9 +536,10 @@ function remove(key) {
   const v = get(key);
   if (!v) return;
   const job = jobs.get(key);
+  const { file } = v;
   change(key, { status: 'removed', better: '', parts: undefined, file: undefined, bytes: 0 });
   if (job && job.stop) job.stop(); else cleanWork(key);              // a running job cleans up when it has stopped
-  if (v.file) jf.removeFiles(v.file);
+  if (file) jf.removeFiles(file);
   jf.refresh();
 }
 

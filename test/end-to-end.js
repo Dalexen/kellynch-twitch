@@ -1,7 +1,8 @@
 'use strict';
 // ============================================================================
 // end-to-end.js — runs the app against a pretend Twitch and pretend download
-// tools, and uses its pages the way a browser would. With JELLYFIN_IMAGE set
+// tools, and uses its pages the way a browser would. PART=1 or PART=2 runs half
+// of it (they don't need each other). With JELLYFIN_IMAGE set
 // it instead saves a few videos, starts a real Jellyfin in Docker on that
 // folder, and checks what Jellyfin shows.
 // ============================================================================
@@ -44,6 +45,8 @@ async function main() {
 
   if (process.env.JELLYFIN_IMAGE) { await inJellyfin(fake, process.env.JELLYFIN_IMAGE); return t.finish(); }
 
+  const part = process.env.PART || '';
+  if (part !== '2') {
   await t.step('things that aren\u2019t from Twitch', async () => {
     await t.says(await t.submit('/', '/add', { links: 'https://www.youtube.com/@Grian' }), 'isn\u2019t a Twitch link');
     await t.says(await t.submit('/', '/add', { links: '  ' }), 'Paste a link');
@@ -164,6 +167,18 @@ async function main() {
     fake.end('nihongo');
     await wait(3000);
     assert.equal(t.video(`v2${id}`), undefined, 'its past stream isn\u2019t fetched either');
+  });
+
+  }
+  if (part !== '1') {
+  if (part === '2') await t.step('add a creator', async () => {
+    await t.submit('/new?channels=builder', '/new', { live: 'both', past: 'latest', pastCount: '2', highlights: 'all', uploads: 'all', clips: 'all', clipCount: '1', chat: 'subtitles', skipTitle: 'rerun' });
+    for (const key of ['v10000013', 'v10000012', 'v10000021', 'v10000031', 'cNiceClip-abc_1']) await done(key);
+    const id = fake.goLive('builder', 'Before the newest');
+    await t.until('a part', () => { const v = t.video(`s${id}`); return v && v.parts && v.parts.length; });
+    await wait(2000);
+    fake.end('builder', { gone: true });
+    await done(`s${id}`);
   });
 
   await t.step('one video by its link: a part of it, in a lower quality', async () => {
@@ -327,6 +342,7 @@ async function main() {
     await wait(500);
     assert.equal(t.video('v10000021').status, 'removed');
   });
+  }
   fake.close();
   t.finish();
 }

@@ -21,8 +21,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: app
-            image: ""
+          - part: app 1
+            half: 1
+          - part: app 2
+            half: 2
           - part: jellyfin
             image: jellyfin/jellyfin:10.11.10
     steps:
@@ -38,12 +40,13 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
       - name: Small parts
-        if: matrix.part == 'app'
+        if: matrix.half == 1
         run: node --test test/unit.js
       - name: Whole app
         run: node test/end-to-end.js
         env:
           JELLYFIN_IMAGE: ${{ matrix.image }}
+          PART: ${{ matrix.half }}
 
   # A short try with the real Twitch, in the container servers use. Releases don't wait for it.
   real:

@@ -143,8 +143,8 @@ async function poster(icon, dest, channel) {
   } finally { fs.rmSync(words, { force: true }); }
 }
 
-// Everything next to a video. v: the video; file: its place inside the media folder.
-async function describe(v, rel) {
+// Everything next to a video. v: the video; rel: its place inside the media folder; source: where the file is now.
+async function describe(v, rel, source) {
   const base = full(rel.replace(/\.(mp4|m4a|mkv)$/i, ''));
   const d = new Date(v.startedAt);
   const games = (v.games || []).filter(Boolean);
@@ -173,7 +173,7 @@ ${games.map((g) => `  <genre>${xml(g)}</genre>\n`).join('')}  <studio>Twitch</st
   }
   // Twitch's picture of it; else a moment from the video itself.
   if (!(await picture(v.thumb, `${base}-thumb.jpg`)) && !fs.existsSync(`${base}-thumb.jpg`) && !rel.endsWith('.m4a')) {
-    await run('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(Math.floor((v.seconds || 0) * 0.2)), '-i', full(rel), '-frames:v', '1', '-vf', 'scale=1280:-2', '-q:v', '3', `${base}-thumb.jpg`])
+    await run('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(Math.floor((v.seconds || 0) * 0.2)), '-i', source, '-frames:v', '1', '-vf', 'scale=1280:-2', '-q:v', '3', `${base}-thumb.jpg`])
       .then(() => own(`${base}-thumb.jpg`), () => {});
   }
 }
