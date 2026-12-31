@@ -41,7 +41,9 @@ const postButton = (action, csrf, label, { cls = 'cl-btn cl-btn-small', confirm 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const hours = (s) => (s < 5400 ? plural(Math.round(s / 60), 'minute') : plural(Math.round(s / 3600), 'hour'));
 const videoUrl = (v) => `/video/${encodeURIComponent(v.key)}`;
-const KIND = { live: 'Stream', past: 'Stream', highlight: 'Highlight', upload: 'Upload', clip: 'Clip' };
+const KIND = { live: 'Stream', past: 'Stream', highlight: 'Highlight', upload: 'Upload', clip: 'Clip', archive: 'Stream' };
+// When a stream was: an archive often only tells the day.
+const dated = (v) => (!v.startedAt ? v.day || '' : v.dateOnly ? new Date(v.startedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : fmtTime(v.startedAt));
 const icon = (c) => (c && c.picture ? `<img class="kt-face" src="${esc(c.picture.replace(/-(\d+)x\1\./, '-70x70.'))}" alt="" loading="lazy">` : '<span class="kt-face"></span>');
 const channelLink = (v, channels) => (channels[v.login] ? `<a href="/c/${esc(v.login)}">${esc(v.channel)}</a>` : esc(v.channel));
 
@@ -59,6 +61,7 @@ function shell(title, active, inner, { csrf, admin }) {
       <div class="cl-navlist">
         ${item('/', 'home', 'Downloads', 'download')}
         ${item('/channels', 'channels', 'Channels', 'user')}
+        ${item('/archives', 'archives', 'Archives', 'folder')}
         ${item('/saved', 'saved', 'Saved videos', 'play')}
         ${admin ? item('/settings', 'settings', 'Settings', 'settings') : ''}
         ${admin ? item('/activity', 'activity', 'Activity', 'archive') : ''}
@@ -81,7 +84,7 @@ function recordingRow(v, job, { csrf, channels, live }) {
   const text = !job ? 'Reconnecting to the stream\u2026' : job.text;
   return `<tr>
     <td class="kt-name"><span class="kt-live">LIVE</span> <b>${esc(v.title)}</b>
-      <div class="cl-small cl-muted">${channelLink(v, channels)}${now && now.game ? ` &middot; ${esc(now.game)}` : ''}${now ? ` &middot; ${esc(now.viewers.toLocaleString('en-US'))} watching` : ''} &middot; live since ${esc(fmtTime(v.startedAt))}</div>
+      <div class="cl-small cl-muted">${channelLink(v, channels)}${now && now.game ? ` &middot; ${esc(now.game)}` : ''}${now ? ` &middot; ${esc(now.viewers.toLocaleString('en-US'))} watching` : ''} &middot; live since ${esc(dated(v))}</div>
       ${bar(null, 'live')}
       <div class="cl-small">${esc(text)}${elapsed ? ` &middot; ${elapsed}` : ''}${job && job.bytes ? ` &middot; ${esc(fmtSize(job.bytes))}` : ''}${v.better === 'wait' ? ' &middot; <span class="cl-muted">the complete stream is swapped in later</span>' : ''}</div></td>
     <td class="nowrap">${job && job.kind === 'save' ? '' : `${postButton(`${videoUrl(v)}/stop`, csrf, 'Stop and save', { confirm: 'Stop recording now? What was recorded so far is saved.' })}
@@ -90,7 +93,7 @@ function recordingRow(v, job, { csrf, channels, live }) {
 function downloadRow(v, job, { csrf, channels }) {
   return `<tr>
     <td class="kt-name"><b>${esc(v.title)}</b>
-      <div class="cl-small cl-muted">${channelLink(v, channels)} &middot; ${esc(KIND[v.kind])} from ${esc(fmtTime(v.startedAt))} &middot; ${clock(v.seconds)}${job.swapping ? ' &middot; replaces the recording' : ''}</div>
+      <div class="cl-small cl-muted">${channelLink(v, channels)} &middot; ${esc(KIND[v.kind])} from ${esc(dated(v))} &middot; ${clock(v.seconds)}${job.swapping ? ' &middot; replaces the recording' : ''}</div>
       ${bar(job.percent)}
       <div class="cl-small">${esc(job.text)}${job.percent ? ` &middot; ${Math.floor(job.percent)}%` : ''}${job.bytes ? ` &middot; ${esc(fmtSize(job.bytes))}` : ''}${job.speed ? ` &middot; ${esc(speed(job.speed))}` : ''}${job.eta ? ` &middot; ${esc(eta(job.eta))} left` : ''}</div></td>
     <td class="nowrap">${job.swapping ? postButton(`${videoUrl(v)}/recording`, csrf, 'Keep the recording') : postButton(`${videoUrl(v)}/remove`, csrf, 'Cancel', { confirm: 'Stop this download? It won\u2019t be fetched again by itself.' })}</td></tr>`;
@@ -113,13 +116,100 @@ ${recording.length ? `<div class="cl-box"><div class="cl-box-title">Recording no
 <div class="cl-box"><div class="cl-box-title">Downloading ${status.free === null ? '' : `<span class="cl-small cl-muted">&middot; ${esc(fmtSize(status.free))} free on the disk</span>`}</div>
 ${running.length ? table(running.map((v) => downloadRow(v, jobs.get(v.key), d)).join('')) : `<div class="cl-box-body cl-muted">${next.length ? (d.inHours ? 'Starting soon\u2026' : 'Waiting for the hours chosen on the Settings page.') : 'Nothing is being downloaded.'}</div>`}</div>
 ${next.length ? `<div class="cl-box"><div class="cl-box-title">Waiting <span class="cl-small cl-muted">&middot; ${plural(next.length, 'video')}, ${hours(next.reduce((n, v) => n + (v.seconds || 0), 0))}</span></div>
-${table(next.slice(0, 12).map((v) => `<tr><td class="kt-name">${esc(v.title)}<div class="cl-small cl-muted">${channelLink(v, channels)} &middot; ${esc(KIND[v.kind])} from ${esc(fmtTime(v.startedAt))} &middot; ${clock(v.seconds)}${v.error ? ` &middot; <span class="kt-bad">${esc(v.error)}</span>, trying again ${v.nextTry > Date.now() ? esc(fmtTime(v.nextTry)) : 'soon'}` : ''}</div></td>
+${table(next.slice(0, 12).map((v) => `<tr><td class="kt-name">${esc(v.title)}<div class="cl-small cl-muted">${channelLink(v, channels)} &middot; ${esc(KIND[v.kind])} from ${esc(dated(v))} &middot; ${clock(v.seconds)}${v.error ? ` &middot; <span class="kt-bad">${esc(v.error)}</span>, trying again ${v.nextTry > Date.now() ? esc(fmtTime(v.nextTry)) : 'soon'}` : ''}</div></td>
   <td class="nowrap">${v.status === 'done' ? postButton(`${videoUrl(v)}/recording`, csrf, 'Keep the recording') : `${postButton(`${videoUrl(v)}/first`, csrf, 'Next')} ${postButton(`${videoUrl(v)}/remove`, csrf, 'Remove')}`}</td></tr>`).join(''))}
 ${next.length > 12 ? `<div class="cl-box-body cl-small cl-muted">and ${next.length - 12} more</div>` : ''}</div>` : ''}
-${failed.length ? `<div class="cl-box"><div class="cl-box-title">Didn\u2019t work</div>${table(failed.slice(0, 20).map((v) => `<tr><td class="kt-name">${esc(v.title)}<div class="cl-small cl-muted">${channelLink(v, channels)} &middot; ${esc(fmtTime(v.startedAt))} &middot; <span class="kt-bad">${esc(v.error)}</span></div></td>
+${archiveLines(d)}
+${failed.length ? `<div class="cl-box"><div class="cl-box-title">Didn\u2019t work</div>${table(failed.slice(0, 20).map((v) => `<tr><td class="kt-name">${esc(v.title)}<div class="cl-small cl-muted">${channelLink(v, channels)} &middot; ${esc(dated(v))} &middot; <span class="kt-bad">${esc(v.error)}</span></div></td>
   <td class="nowrap">${v.kind === 'live' && !(v.parts || []).length ? '' : postButton(`${videoUrl(v)}/retry`, csrf, 'Try again')} ${postButton(`${videoUrl(v)}/remove`, csrf, 'Remove')}</td></tr>`).join(''))}</div>` : ''}
 ${recent.length ? `<div class="cl-box"><div class="cl-box-title">Saved lately <a class="cl-small" href="/saved">all saved videos</a></div>${table(recent.map((v) => savedRow(v, d, false)).join(''))}</div>` : ''}`;
 }
+// ---- Archives: streams that others kept ----
+const QUALITY_SIZES = (videos, guess) => Object.fromEntries(Object.entries(rules.QUALITIES).map(([k, q]) => [k, `${q.label}${videos.length ? ` (about ${fmtSize(videos.reduce((n, v) => n + guess({ ...v, quality: k }), 0))})` : ''}`]));
+const archiveCounts = (list) => ({ done: list.filter((v) => v.status === 'done').length, all: list.filter((v) => !['skipped', 'removed'].includes(v.status)).length });
+function archiveState(l, { archives, status, inHours, jobs, videos }) {
+  if (l.state === 'reading') return archives.paused() ? `YouTube asked for a pause; reading the dates goes on at ${esc(fmtTime(archives.pausedUntil()))}` : l.looking ? `Asking YouTube when each stream was: ${l.looking[0]} of ${l.looking[1]}` : 'Reading the links\u2026';
+  if (l.hold) return 'On hold';
+  const open = videos.filter((v) => v.batch === l.id && v.kind === 'archive' && ['queued', 'running'].includes(v.status));
+  if (!open.length) return 'Finished';
+  if (open.some((v) => jobs.has(v.key))) return 'Downloading';
+  if (status.archiveSpace) return esc(status.archiveSpace);
+  if (!inHours) return 'Waiting for the hours chosen on the Settings page';
+  if (archives.paused()) return `YouTube asked for a pause; going on at ${esc(fmtTime(archives.pausedUntil()))}`;
+  return archives.nextAt() > Date.now() ? 'A short rest, so YouTube doesn\u2019t mind' : 'Starting soon';
+}
+// On the first page: one line for each list that isn't finished.
+function archiveLines(d) {
+  const open = d.archives.lists().filter((l) => l.state === 'reading' || d.videos.some((v) => v.kind === 'archive' && v.batch === l.id && ['queued', 'running'].includes(v.status)));
+  if (!open.length) return '';
+  return `<div class="cl-box"><div class="cl-box-title">Archives</div><table class="cl-table kt-table"><tbody>${open.map((l) => {
+    const n = archiveCounts(d.videos.filter((v) => v.kind === 'archive' && v.batch === l.id));
+    return `<tr><td class="kt-name"><a href="/archives/${esc(l.id)}"><b>${esc(l.name)}</b></a> &middot; ${n.done} of ${plural(n.all, 'stream')}${bar(n.all ? (n.done / n.all) * 100 : 0)}<div class="cl-small cl-muted">${archiveState(l, d)}</div></td>
+      <td class="nowrap">${l.state === 'ready' ? postButton(`/archives/${l.id}/${l.hold ? 'start' : 'hold'}`, d.csrf, l.hold ? 'Start' : 'Hold') : ''}</td></tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+function archivesPage(d) {
+  const lists = d.archives.lists().sort((a, b) => (a.at < b.at ? 1 : -1));
+  const names = Object.values(d.channels).sort((a, b) => a.name.localeCompare(b.name));
+  return shell('Archives', 'archives', `${flash(d.flashMsg, d.flashKind)}
+<div class="cl-box"><div class="cl-box-title">Archives</div>
+${lists.length ? `<table class="cl-table kt-table"><tbody>${lists.map((l) => {
+    const n = archiveCounts(d.videos.filter((v) => v.kind === 'archive' && v.batch === l.id));
+    return `<tr><td class="kt-facecell">${icon(d.channels[l.login])}</td><td class="kt-name"><a href="/archives/${esc(l.id)}"><b>${esc(l.name)}</b></a> &middot; ${n.done} of ${plural(n.all, 'stream')}
+      <div class="cl-small cl-muted">${plural(l.links.length, 'link')} &middot; added ${esc(ago(l.at))} by ${esc(l.by)} &middot; ${archiveState(l, d)}</div></td><td class="nowrap"><a class="cl-btn cl-btn-small" href="/archives/${esc(l.id)}">Open</a></td></tr>`;
+  }).join('')}</tbody></table>` : '<div class="cl-box-body cl-muted">Twitch deletes streams after 7 to 60 days, but fans often keep them on YouTube or archive.org, and many creators put their own there. Bring them in here: they\u2019re filed with the creator\u2019s other streams, in the order they happened.</div>'}</div>
+<form method="post" action="/archives" class="cl-box" id="add">${hidden(d.csrf)}<div class="cl-box-title">Add archives</div><div class="cl-box-body">
+  <label class="cl-field"><span>Links to YouTube videos, playlists or channels, or to archive.org, one per line:</span>
+    <textarea class="cl-input kt-links" name="links" rows="4" placeholder="https://www.youtube.com/playlist?list=&hellip;" spellcheck="false" autocapitalize="off">${esc(d.links)}</textarea></label>
+  ${row('Whose streams:', `<input class="cl-input" name="channel" list="kt-channels" value="${names.length === 1 ? esc(names[0].login) : ''}" placeholder="the creator\u2019s name on Twitch" maxlength="80" autocapitalize="off" spellcheck="false"><datalist id="kt-channels">${names.map((c) => `<option value="${esc(c.login)}">${esc(c.name)}</option>`).join('')}</datalist>`)}
+  ${row('Quality:', select('quality', QUALITY_SIZES([], () => 0), d.options.quality), 'An hour takes about 1.8 GB in 1080p, 0.7 GB in 720p and 0.4 GB in 480p. You can change it later for what isn\u2019t downloaded yet.')}
+  ${row('Start:', select('start', { hold: 'Only make the list; I press Start later', now: 'As soon as the list is ready' }, 'hold'), 'Streams come one at a time with a rest in between, because YouTube asks for a pause when a server fetches much at once.')}
+  <p><button class="cl-btn cl-btn-primary" type="submit">Make the list</button></p></div></form>`, d);
+}
+// The changing part of one list's page.
+function archiveNowHtml(d) {
+  const { l, list, jobs, csrf, status } = d;
+  const n = archiveCounts(list);
+  const mine = d.admin || list.some((v) => v.addedBy === l.by);
+  const waiting = list.filter((v) => v.status === 'queued' || v.status === 'running');
+  const order = (v) => v.startedAt || (v.day ? `${v.day}T12` : '9');
+  const state = (v) => {
+    const job = jobs.get(v.key);
+    if (job) return `${bar(job.percent)}<div class="cl-small">${esc(job.text)}${job.percent ? ` &middot; ${Math.floor(job.percent)}%` : ''}${job.speed ? ` &middot; ${esc(speed(job.speed))}` : ''}${job.eta ? ` &middot; ${esc(eta(job.eta))} left` : ''}</div>`;
+    if (v.status === 'done') return '';
+    return v.error ? `<div class="cl-small ${v.by === 'double' ? 'cl-muted' : 'kt-bad'}">${esc(v.error)}${v.nextTry > Date.now() ? `, trying again ${esc(fmtTime(v.nextTry))}` : ''}</div>` : '';
+  };
+  const change = (v) => `<details class="kt-edit"><summary class="cl-small">Change</summary><form method="post" action="${videoUrl(v)}/edit">${hidden(csrf)}
+    <input class="cl-input" name="title" value="${esc(v.title)}" maxlength="300" aria-label="Title"> <input class="cl-input kt-date" type="date" name="day" value="${esc(v.day || '')}" aria-label="Day"> <input class="cl-input kt-time" type="time" name="time" value="${v.startedAt && !v.dateOnly ? esc(new Date(v.startedAt).toTimeString().slice(0, 5)) : ''}" aria-label="Time, if you know it"> <button class="cl-btn cl-btn-small" type="submit">Save</button></form></details>`;
+  const buttons = (v) => {
+    if (jobs.has(v.key)) return postButton(`${videoUrl(v)}/remove`, csrf, 'Cancel', { confirm: 'Stop this download? It won\u2019t be fetched again by itself.' });
+    if (v.status === 'done') return `<a class="cl-btn cl-btn-small" href="${videoUrl(v)}">Watch</a>`;
+    if (v.status === 'queued') return `${v.startedAt && !l.hold ? postButton(`${videoUrl(v)}/first`, csrf, 'Next') : ''} ${postButton(`${videoUrl(v)}/remove`, csrf, 'Remove')}`;
+    return v.day ? postButton(`${videoUrl(v)}/retry`, csrf, v.status === 'failed' ? 'Try again' : v.status === 'removed' ? 'Put back' : 'Download anyway') : '';
+  };
+  const rows = (some) => `<table class="cl-table kt-table"><tbody>${some.map((v) => `<tr><td class="nowrap cl-small">${v.startedAt ? esc(dated(v)) : v.day ? esc(v.day) : '<span class="cl-muted">no date yet</span>'}${v.guessed ? '<div class="cl-muted">when it was put up</div>' : ''}</td>
+    <td class="kt-name">${esc(v.title || v.original || v.url)}${v.status === 'done' ? ' <span class="kt-ok">saved</span>' : ''}<div class="cl-small cl-muted">${v.seconds ? `${clock(v.seconds)} &middot; ` : ''}<a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">${v.site === 'youtube' ? 'YouTube' : 'archive.org'}</a>${v.keeper ? ` &middot; ${esc(v.keeper)}` : ''}</div>${state(v)}${['queued', 'failed', 'skipped'].includes(v.status) && !jobs.has(v.key) ? change(v) : ''}</td>
+    <td class="nowrap">${buttons(v)}</td></tr>`).join('')}</tbody></table>`;
+  const good = list.filter((v) => !['skipped', 'removed'].includes(v.status)).sort((a, b) => (order(a) < order(b) ? -1 : 1));
+  const out = list.filter((v) => ['skipped', 'removed'].includes(v.status)).sort((a, b) => (order(a) < order(b) ? -1 : 1));
+  const years = [...new Set(good.map((v) => order(v).slice(0, 4)))];
+  const size = waiting.reduce((x, v) => x + d.guess(v), 0);
+  return `<div class="cl-box"><div class="cl-box-title">${archiveState(l, d)}</div><div class="cl-box-body">
+  ${bar(n.all ? (n.done / n.all) * 100 : 0)}<p>${n.done} of ${plural(n.all, 'stream')} saved${waiting.length ? ` &middot; ${hours(waiting.reduce((x, v) => x + (v.seconds || 0), 0))} to go, about ${esc(fmtSize(size))}${status.free === null ? '' : ` (${esc(fmtSize(status.free))} free on the disk)`}` : ''}</p>
+  ${mine && l.state === 'ready' ? `<p>${waiting.length ? postButton(`/archives/${l.id}/${l.hold ? 'start' : 'hold'}`, csrf, l.hold ? 'Start downloading' : 'Hold', { cls: l.hold ? 'cl-btn cl-btn-primary' : 'cl-btn' }) : ''} ${postButton(`/archives/${l.id}/again`, csrf, 'Look for new ones', { cls: 'cl-btn' })} ${postButton(`/archives/${l.id}/remove`, csrf, 'Remove this list', { cls: 'cl-btn', confirm: 'Remove this list? Streams that are saved already stay.' })}</p>` : ''}</div></div>
+${years.map((y) => { const some = good.filter((v) => order(v).startsWith(y)); return `<div class="cl-box"><div class="cl-box-title">${/^20/.test(y) ? `Season ${esc(y)}` : 'Not dated yet'} <span class="cl-small cl-muted">&middot; ${plural(some.length, 'stream')}</span></div>${rows(some)}</div>`; }).join('')}
+${out.length ? `<details class="cl-box"><summary class="cl-box-title">Left out <span class="cl-small cl-muted">&middot; ${out.length}</span></summary>${rows(out)}</details>` : ''}`;
+}
+function archivePage(d) {
+  const { l, list, csrf } = d;
+  const waiting = list.filter((v) => ['queued', 'failed'].includes(v.status));
+  return shell(`${l.name}\u2019s archives`, 'archives', `${flash(d.flashMsg, d.flashKind)}
+<h1>${esc(l.name)}\u2019s archives</h1>
+<div id="now" data-refresh="/archives/${esc(l.id)}/now">${archiveNowHtml(d)}</div>
+${waiting.length ? `<form method="post" action="/archives/${esc(l.id)}/quality" class="cl-box">${hidden(csrf)}<div class="cl-box-title">Quality</div><div class="cl-box-body">${row('What isn\u2019t downloaded yet:', `${select('quality', QUALITY_SIZES(waiting, d.guess), l.quality)} <button class="cl-btn" type="submit">Save</button>`, 'Not every video has every quality: then the next lower one is taken.')}</div></form>` : ''}
+<div class="cl-box"><div class="cl-box-title">Where they come from</div><table class="cl-table kt-table"><tbody>${l.links.map((x) => `<tr><td class="kt-name"><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.name || x.url)}</a><div class="cl-small ${x.problem ? 'kt-bad' : 'cl-muted'}">${x.problem ? esc(x.problem) : x.done ? `${plural(x.count, 'video')}${x.fresh < x.count ? `, ${x.count - x.fresh} of them known already` : ''}${x.hidden ? `, and ${x.hidden} private or deleted` : ''}` : 'waiting'}</div></td></tr>`).join('')}</tbody></table></div>`, d);
+}
+
 function homePage(d) {
   const none = !Object.keys(d.channels).length;
   return shell('Downloads', 'home', `${flash(d.flashMsg, d.flashKind)}
@@ -130,7 +220,7 @@ function homePage(d) {
     <label class="cl-field"><span>Links to creators, streams or clips (or just their names), one per line:</span>
       <textarea class="cl-input kt-links" name="links" rows="${none ? 3 : 2}" placeholder="https://www.twitch.tv/&hellip;" spellcheck="false" autocapitalize="off"></textarea></label>
     <p><button class="cl-btn cl-btn-primary" type="submit">Continue</button>
-      <span class="cl-small cl-muted">For a creator you choose what to save next: live streams, past streams and new ones from now on.</span></p>
+      <span class="cl-small cl-muted">For a creator you choose what to save next: live streams, past streams and new ones from now on. Older streams that others kept on YouTube or archive.org: see <a href="/archives">Archives</a>.</span></p>
   </div>
 </form>
 <div id="now" data-refresh="/now">${nowHtml(d)}</div>`, d);
@@ -260,9 +350,9 @@ function savedRow(v, { csrf, channels }, full = true) {
   const better = { wait: 'the complete stream is swapped in when it\u2019s on Twitch', queued: 'the complete stream is waiting to be downloaded', running: 'the complete stream is being downloaded', no: v.betterWhy ? `recorded live (${v.betterWhy})` : '' }[v.better] || '';
   return `<tr><td class="kt-thumbcell"><a href="${videoUrl(v)}"><img class="kt-thumb" src="${videoUrl(v)}/picture?${esc(v.bytes)}" alt="" loading="lazy"></a></td>
     <td class="kt-name"><a href="${videoUrl(v)}"><b>${esc(v.title)}</b></a>${v.keep ? ' <span class="cl-pill ok">keep</span>' : ''}
-      <div class="cl-small cl-muted">${channelLink(v, channels)} &middot; ${esc(KIND[v.kind])} from ${esc(fmtTime(v.startedAt))} &middot; ${clock(v.seconds)} &middot; ${esc(fmtSize(v.bytes))}${v.games && v.games.length ? ` &middot; ${esc(v.games.slice(0, 3).join(', '))}` : ''}</div>
+      <div class="cl-small cl-muted">${channelLink(v, channels)} &middot; ${esc(KIND[v.kind])} from ${esc(dated(v))} &middot; ${clock(v.seconds)} &middot; ${esc(fmtSize(v.bytes))}${v.games && v.games.length ? ` &middot; ${esc(v.games.slice(0, 3).join(', '))}` : ''}</div>
       ${full && better ? `<div class="cl-small cl-muted">${esc(better)}</div>` : ''}${full && v.note ? `<div class="cl-small kt-bad">${esc(v.note)}</div>` : ''}</td>
-    ${full ? `<td class="nowrap">${postButton(`${videoUrl(v)}/${v.keep ? 'unkeep' : 'keep'}`, csrf, v.keep ? 'Don\u2019t keep' : 'Keep')} ${postButton(`${videoUrl(v)}/remove`, csrf, 'Delete', { cls: 'cl-btn cl-btn-small cl-btn-danger', confirm: `Delete \u201c${v.title}\u201d from the server? This can\u2019t be undone.` })}</td>` : ''}</tr>`;
+    ${full ? `<td class="nowrap">${v.kind === 'archive' ? '' : postButton(`${videoUrl(v)}/${v.keep ? 'unkeep' : 'keep'}`, csrf, v.keep ? 'Don\u2019t keep' : 'Keep')} ${postButton(`${videoUrl(v)}/remove`, csrf, 'Delete', { cls: 'cl-btn cl-btn-small cl-btn-danger', confirm: `Delete \u201c${v.title}\u201d from the server? This can\u2019t be undone.` })}</td>` : ''}</tr>`;
 }
 function savedPage(d) {
   const { videos, channels, login, pageNo, csrf, admin, flashMsg, flashKind } = d;
@@ -278,13 +368,13 @@ function savedPage(d) {
 <div class="cl-box-body kt-tabs"><a href="/saved"${login ? '' : ' class="on"'}>All</a>${[...names].sort((a, b) => a[1].localeCompare(b[1])).map(([l, n]) => ` <a href="/saved?c=${esc(l)}"${l === login ? ' class="on"' : ''}>${esc(n)}</a>`).join('')}</div>
 ${mine.length ? `<table class="cl-table kt-table"><tbody>${mine.slice((at - 1) * PER, at * PER).map((v) => savedRow(v, d)).join('')}</tbody></table>` : '<div class="cl-box-body cl-muted">Nothing yet.</div>'}
 ${pages > 1 ? `<div class="cl-box-body">${at > 1 ? `<a href="${q(at - 1)}">&lsaquo; Newer</a> ` : ''}Page ${at} of ${pages}${at < pages ? ` <a href="${q(at + 1)}">Older &rsaquo;</a>` : ''}</div>` : ''}</div>
-${skipped.length ? `<details class="cl-box"><summary class="cl-box-title">Skipped <span class="cl-small cl-muted">&middot; ${skipped.length}</span></summary><table class="cl-table kt-table"><tbody>${skipped.slice(0, 100).map((v) => `<tr><td class="kt-name">${esc(v.title)}<div class="cl-small cl-muted">${channelLink(v, channels)} &middot; ${esc(fmtTime(v.startedAt))} &middot; ${esc(v.error || '')}</div></td><td class="nowrap">${v.by === 'twitch' || !v.videoId ? '' : `<a class="cl-btn cl-btn-small" href="/v/${esc(v.videoId)}">Download anyway&hellip;</a>`}</td></tr>`).join('')}</tbody></table></details>` : ''}`, { csrf, admin });
+${skipped.length ? `<details class="cl-box"><summary class="cl-box-title">Skipped <span class="cl-small cl-muted">&middot; ${skipped.length}</span></summary><table class="cl-table kt-table"><tbody>${skipped.slice(0, 100).map((v) => `<tr><td class="kt-name">${esc(v.title)}<div class="cl-small cl-muted">${channelLink(v, channels)} &middot; ${esc(dated(v))} &middot; ${esc(v.error || '')}</div></td><td class="nowrap">${v.kind === 'archive' ? `<a class="cl-btn cl-btn-small" href="/archives/${esc(v.batch)}">Its list</a>` : v.by === 'twitch' || !v.videoId ? '' : `<a class="cl-btn cl-btn-small" href="/v/${esc(v.videoId)}">Download anyway&hellip;</a>`}</td></tr>`).join('')}</tbody></table></details>` : ''}`, { csrf, admin });
 }
 function watchPage({ csrf, admin, v, channels, chat, flashMsg, flashKind }) {
   const u = videoUrl(v);
   return shell(v.title, 'saved', `${flash(flashMsg, flashKind)}
 <h1>${esc(v.title)}</h1>
-<p class="cl-muted">${channelLink(v, channels)} &middot; ${esc(KIND[v.kind])} from ${esc(fmtTime(v.startedAt))} &middot; ${clock(v.seconds)} &middot; ${esc(fmtSize(v.bytes))}${v.games && v.games.length ? ` &middot; ${esc(v.games.join(', '))}` : ''}</p>
+<p class="cl-muted">${channelLink(v, channels)} &middot; ${esc(KIND[v.kind])} from ${esc(dated(v))} &middot; ${clock(v.seconds)} &middot; ${esc(fmtSize(v.bytes))}${v.games && v.games.length ? ` &middot; ${esc(v.games.join(', '))}` : ''}</p>
 ${v.file.endsWith('.m4a') ? `<audio class="kt-player" controls preload="metadata" src="${u}/file"></audio>` : `<video class="kt-player" controls preload="metadata" poster="${u}/picture?${esc(v.bytes)}" src="${u}/file">${chat ? `<track kind="subtitles" label="Chat" srclang="en" src="${u}/chat">` : ''}</video>`}
 <div class="kt-actions"><a class="cl-btn" href="${u}/file?save=1" download>Download to this device</a>
   ${postButton(`${u}/${v.keep ? 'unkeep' : 'keep'}`, csrf, v.keep ? 'Don\u2019t keep' : 'Keep', { cls: 'cl-btn' })}
@@ -349,4 +439,4 @@ function signinPage(title, inner) {
 </div>`);
 }
 
-module.exports = { signinPage, homePage, nowHtml, newPage, channelsPage, channelPage, videoPage, savedPage, watchPage, settingsPage, activityPage, errorPage };
+module.exports = { signinPage, homePage, nowHtml, archivesPage, archivePage, archiveNowHtml, newPage, channelsPage, channelPage, videoPage, savedPage, watchPage, settingsPage, activityPage, errorPage };

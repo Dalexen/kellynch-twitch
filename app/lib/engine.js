@@ -6,6 +6,7 @@
 //             streams, highlights, uploads and clips do its options want?
 //   pump()    starts waiting downloads, a few at a time.
 //   tidy()    every hour: deletes what a channel's options no longer keep.
+// Streams from other people's archives have their own queue: lib/archives.js.
 //
 // Every video is one entry in store.videos, with a status:
 //   queued     waiting to be downloaded          running   being recorded or downloaded
@@ -37,7 +38,7 @@ const GB = 1e9;
 
 const live = new Map();       // login → the stream that's on now (from the last look)
 const jobs = new Map();       // key → what is running now: { kind, percent, text, speed, bytes, startedAt, child, stop }
-const status = { checkedAt: 0, error: '', free: null, space: '' };
+const status = { checkedAt: 0, error: '', free: null, space: '', archiveSpace: '' };
 let stopping = false;
 
 const all = () => Object.values(store.load().videos);
@@ -87,7 +88,7 @@ function setOn(login, on) {
   if (on) soon();
 }
 function removeChannel(login) {
-  for (const v of all()) if (v.login === login && ['queued', 'failed', 'skipped'].includes(v.status) && !v.byHand) store.update((s) => { delete s.videos[v.key]; });
+  for (const v of all()) if (v.login === login && ['queued', 'failed', 'skipped'].includes(v.status) && !v.byHand && v.kind !== 'archive') store.update((s) => { delete s.videos[v.key]; });
   store.update((s) => { delete s.channels[login]; });
   live.delete(login);
 }
@@ -175,8 +176,7 @@ async function record(key) {
   let talk = null;
   let came = false;                              // did anything come in?
   try {
-    jf.makeFolder(dir);
-    fs.writeFileSync(path.join(WORK, '.ignore'), '');               // Jellyfin leaves folders with this file alone
+    makeWork(dir);
     const url = `https://www.twitch.tv/${v.login}`;
     const answer = await tools.run(tools.tool('streamlink'), ['--no-config', '--json', url], { timeout: 45e3 }).catch((e) => { throw new Error((/"error":\s*"([^"]+)"/.exec(e.output || '') || [])[1] || e.message); });
     const j = JSON.parse(answer);
@@ -215,6 +215,8 @@ async function record(key) {
   else if (after.ended) finishRecording(key);
   else if (!stopping && came) setTimeout(() => tick(), Math.min(5000, tickMs()));
 }
+// A video's working folder. Jellyfin leaves folders with a file named .ignore alone.
+function makeWork(dir) { jf.makeFolder(dir); fs.writeFileSync(path.join(WORK, '.ignore'), ''); }
 const cleanWork = (key) => fs.rmSync(workDir(key), { recursive: true, force: true });
 const size = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
 
@@ -298,7 +300,7 @@ async function place(key, file, { seconds, games, messages, source }) {
   await jf.prepareShow(v.show, { ...c, login: v.login });
   const rel = v.base + path.extname(file);
   jf.makeFolder(path.dirname(jf.full(rel)));
-  const link = v.videoId ? `https://www.twitch.tv/videos/${v.videoId}` : v.kind === 'clip' ? `https://clips.twitch.tv/${v.slug}` : '';
+  const link = v.kind === 'archive' ? v.url : v.videoId ? `https://www.twitch.tv/videos/${v.videoId}` : v.kind === 'clip' ? `https://clips.twitch.tv/${v.slug}` : '';
   // The description first: Jellyfin may look the moment the video appears.
   await jf.describe({ ...v, seconds, games, link }, rel, file);
   if (messages && messages.length) jf.write(jf.full(`${v.base}.Chat.en.srt`), chat.subtitles(messages));
@@ -330,7 +332,8 @@ async function scan(login) {
     o.clips !== 'none' ? twitch.clips(login, o.clips, o.clipCount) : [],
   ]);
   const wanted = [];
-  const known = (v) => get(v.kind === 'clip' ? `c${v.id}` : `v${v.id}`);
+  // Saved or waiting already, also when it comes from someone's archive.
+  const known = (v) => get(v.kind === 'clip' ? `c${v.id}` : `v${v.id}`) || all().some((x) => x.kind === 'archive' && x.twin === v.id && ['queued', 'running', 'done'].includes(x.status));
 
   const past = [];
   for (const v of archives) {
@@ -374,11 +377,17 @@ function improve(rec, v) {
 // ---- downloading ----
 // Is there room for a video this long (0: just starting), leaving the free space that was asked for?
 // Finishing needs the video's size a second time for a moment.
-const guess = (v) => { const q = rules.QUALITIES[v.quality] || {}; const mbit = v.quality === 'audio' ? 0.2 : !q.height || q.height >= 1080 ? 7 : q.height >= 720 ? 4 : 1.8; const s = v.to || v.from ? Math.max(0, (v.to || v.seconds) - (v.from || 0)) : v.seconds || 0; return (s * mbit * 1e6) / 8; };
-function roomFor(bytes) {
+// (YouTube's own copies are smaller than Twitch's.)
+const guess = (v) => { if (v.kind === 'archive') return v.size || ((v.seconds || 0) * archiveRate(v.quality) * 1e6) / 8; const q = rules.QUALITIES[v.quality] || {}; const mbit = v.quality === 'audio' ? 0.2 : !q.height || q.height >= 1080 ? 7 : q.height >= 720 ? 4 : 1.8; const s = v.to || v.from ? Math.max(0, (v.to || v.seconds) - (v.from || 0)) : v.seconds || 0; return (s * mbit * 1e6) / 8; };
+function archiveRate(quality) {
+  const q = rules.QUALITIES[quality] || {};
+  if (quality === 'audio') return 0.13;
+  return !q.height || q.height >= 1080 ? (q.fps === 30 ? 2.7 : 3.9) : q.height >= 720 ? (q.fps === 30 ? 1.6 : 2.3) : q.height >= 480 ? 0.8 : q.height >= 360 ? 0.55 : 0.25;
+}
+function roomFor(bytes, where = 'space') {
   const { keepFree } = store.load().settings;
   const ok = freeSpace() - bytes * 2 > keepFree * GB;
-  status.space = ok ? '' : `Waiting for room on the disk: ${keepFree} GB always stay free (Settings).`;
+  status[where] = ok ? '' : `Waiting for room on the disk: ${keepFree} GB always stay free (Settings).`;
   return ok;
 }
 function inHours(now = new Date()) {
@@ -388,14 +397,15 @@ function inHours(now = new Date()) {
   return a < b ? h >= a && h < b : h >= a || h < b;
 }
 // In turn: what someone picked, then streams from old to new (the oldest leave Twitch first), then clips.
-const waiting = () => all().filter((v) => v.status === 'queued' || (v.status === 'done' && v.better === 'queued'))
+const waiting = () => all().filter((v) => (v.status === 'queued' && v.kind !== 'archive') || (v.status === 'done' && v.better === 'queued'))
   .sort((a, b) => Number(Boolean(b.byHand)) - Number(Boolean(a.byHand)) || (a.kind === 'clip') - (b.kind === 'clip') || Date.parse(a.startedAt) - Date.parse(b.startedAt));
 
 function pump() {
   if (stopping || !tools.state.bin) return;
+  archives.work();
   const { parallel } = store.load().settings;
   if (!waiting().length) status.space = '';
-  const running = () => [...jobs.values()].filter((j) => j.kind === 'download').length;
+  const running = () => [...jobs.values()].filter((j) => j.kind === 'download' && !j.archive).length;
   for (const v of waiting()) {
     if (running() >= parallel) return;
     if (jobs.has(v.key) || (v.nextTry || 0) > Date.now() || (!v.byHand && !inHours())) continue;
@@ -411,6 +421,37 @@ function explain(text) {
   if (/No space left/i.test(text)) return { text: 'The disk is full' };
   const line = text.trim().split('\n').reverse().find((l) => /error/i.test(l)) || text.trim().split('\n').pop() || 'it stopped';
   return { text: line.replace(/^ERROR:\s*/i, '').replace(/\[[\w:]+\]\s*\S+:\s*/, '').slice(0, 220) };
+}
+
+// Run yt-dlp and follow its progress → { code, tail (its last words), file }. length: seconds, for the percentage.
+async function fetchVideo(job, dir, args, length) {
+  job.text = 'Downloading';
+  const progress = ['--newline', '--progress-template', 'download:KT %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s'];
+  const child = spawn(tools.tool('yt-dlp'), [...progress, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PYTHONUNBUFFERED: '1' } });
+  job.child = child;
+  let tail = '';
+  let files = 0;
+  const read = (d) => {
+    const text = String(d);
+    for (const line of text.split(/[\r\n]+/)) {
+      const m = /^KT (\S+) (\S+) (\S+) (\S+) (\S+)/.exec(line);
+      const t = /\btime=(\d+):(\d+):([\d.]+)/.exec(line);
+      if (m) {
+        const [done, total, estimate, speed, eta] = m.slice(1).map((x) => Number(x) || 0);
+        Object.assign(job, { bytes: done, speed, eta });
+        if (total || estimate) job.percent = Math.min(100, (done / (total || estimate)) * 100);
+      } else if (t && length) job.percent = Math.min(100, ((Number(t[1]) * 3600 + Number(t[2]) * 60 + Number(t[3])) / length) * 100);   // a part of a video: ffmpeg does it
+      else if (/^\[download\] Destination:/.test(line)) { files += 1; if (files > 1) job.text = 'Downloading the sound'; }       // picture and sound come apart
+      else if (/^\[(VideoRemuxer|ExtractAudio|Metadata|Merger|Fixup)/.test(line)) Object.assign(job, { text: 'Finishing the file', speed: 0, eta: 0 });
+    }
+    tail = (tail + text.split(/[\r\n]+/).filter((l) => l && !l.startsWith('KT ')).join('\n') + '\n').slice(-3000);
+  };
+  child.stdout.on('data', read);
+  child.stderr.on('data', read);
+  const code = await new Promise((r) => { child.on('error', (e) => { tail += `ERROR: ${e.message}`; r(-1); }); child.on('close', r); });
+  const file = ['video.mp4', 'video.m4a', 'video.mkv'].map((f) => path.join(dir, f)).find((f) => size(f) > 0);
+  if (code === 0 && !file) return { code: -1, tail: 'ERROR: The downloaded file is missing', file };
+  return { code, tail, file };
 }
 
 async function download(key) {
@@ -433,43 +474,19 @@ async function download(key) {
     v = get(key);
     const part = Boolean(v.from || v.to);
     const length = part ? (v.to || now.seconds) - (v.from || 0) : now.seconds;
-    jf.makeFolder(dir);
-    fs.writeFileSync(path.join(WORK, '.ignore'), '');
+    makeWork(dir);
     const s = store.load().settings;
     const q = rules.QUALITIES[v.quality] || rules.QUALITIES.best;
     const url = v.kind === 'clip' ? `https://clips.twitch.tv/${v.slug}` : `https://www.twitch.tv/videos/${v.videoId}`;
-    const args = ['--ignore-config', '--no-playlist', '--newline', '--no-colors', '--retries', '10', '--fragment-retries', '20', '-N', String(s.pieces),
-      '--progress-template', 'download:KT %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s',
+    const args = ['--ignore-config', '--no-playlist', '--no-colors', '--retries', '10', '--fragment-retries', '20', '-N', String(s.pieces),
       ...(v.quality === 'audio' ? ['-f', 'ba/Audio_Only/b', '-x', '--audio-format', 'm4a'] : ['-f', 'b/bv*+ba', '-S', ['vcodec:h264', ...(q.height ? [`res:${q.height}`, `fps:${q.fps}`] : [])].join(','), '--remux-video', 'mp4']),
       ...(v.chapters === false ? [] : ['--embed-chapters']), '--embed-metadata',
       ...(s.speedLimit ? ['--limit-rate', `${s.speedLimit}M`] : []),
       ...(part ? ['--download-sections', `*${v.from || 0}-${v.to || now.seconds}`] : []),
       '-o', path.join(dir, 'video.%(ext)s'), url];
-    job.text = 'Downloading';
-    const child = spawn(tools.tool('yt-dlp'), args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PYTHONUNBUFFERED: '1' } });
-    job.child = child;
-    let tail = '';
-    const read = (d) => {
-      const text = String(d);
-      for (const line of text.split(/[\r\n]+/)) {
-        const m = /^KT (\S+) (\S+) (\S+) (\S+) (\S+)/.exec(line);
-        const t = /\btime=(\d+):(\d+):([\d.]+)/.exec(line);
-        if (m) {
-          const [done, total, estimate, speed, eta] = m.slice(1).map((x) => Number(x) || 0);
-          Object.assign(job, { bytes: done, speed, eta });
-          if (total || estimate) job.percent = Math.min(100, (done / (total || estimate)) * 100);
-        } else if (t && length) job.percent = Math.min(100, ((Number(t[1]) * 3600 + Number(t[2]) * 60 + Number(t[3])) / length) * 100);   // a part of a video: ffmpeg does it
-        else if (/^\[(VideoRemuxer|ExtractAudio|Metadata|Fixup)/.test(line)) Object.assign(job, { text: 'Finishing the file', speed: 0, eta: 0 });
-      }
-      tail = (tail + text.split(/[\r\n]+/).filter((l) => l && !l.startsWith('KT ')).join('\n') + '\n').slice(-3000);
-    };
-    child.stdout.on('data', read);
-    child.stderr.on('data', read);
-    const code = await new Promise((r) => { child.on('error', (e) => { tail += `ERROR: ${e.message}`; r(-1); }); child.on('close', r); });
+    const { code, tail, file } = await fetchVideo(job, dir, args, length);
     if (job.stopped) return;
     if (code !== 0) { const e = explain(tail); throw Object.assign(new Error(e.text), { final: e.final }); }
-    const file = ['video.mp4', 'video.m4a', 'video.mkv'].map((f) => path.join(dir, f)).find((f) => size(f) > 0);
-    if (!file) throw new Error('The downloaded file is missing');
     let messages = [];
     if (v.chat === 'subtitles' && v.kind !== 'clip') {
       Object.assign(job, { text: 'Fetching the chat', percent: 0, speed: 0, eta: 0 });
@@ -527,6 +544,7 @@ function keepRecording(key) {
 function retry(key) {
   const v = get(key);
   if (!v || jobs.has(key)) return;
+  if (v.kind === 'archive') { archives.retry(key); return; }
   if (v.kind === 'live' && !v.videoId) { if ((v.parts || []).length) { change(key, { status: 'running', ended: true, error: '' }); finishRecording(key); } return; }
   change(key, { status: 'queued', error: '', tries: 0, nextTry: 0, check: false, byHand: true });
   pump();
@@ -550,7 +568,7 @@ function tidy() {
   for (const c of Object.values(store.load().channels)) {
     const o = optionsOf(c);
     if (o.keep === 'all') continue;
-    const saved = all().filter((v) => v.login === c.login && v.status === 'done' && !v.byHand && v.kind !== 'clip');
+    const saved = all().filter((v) => v.login === c.login && v.status === 'done' && !v.byHand && v.kind !== 'clip' && v.kind !== 'archive');
     for (const v of rules.chooseExpired(o, saved)) {
       if (jobs.has(v.key)) continue;                    // busy: next time
       remove(v.key);
@@ -592,7 +610,7 @@ function start() {
   });
   // Unfinished files that belong to nothing any more.
   const mine = new Set(all().filter((v) => ['running', 'queued', 'failed'].includes(v.status) || v.better === 'queued').map((v) => path.basename(workDir(v.key))));
-  try { for (const d of fs.readdirSync(WORK)) if (/^[svc][\w-]+$/.test(d) && !mine.has(d)) fs.rmSync(path.join(WORK, d), { recursive: true, force: true }); } catch { /* nothing yet */ }
+  try { for (const d of fs.readdirSync(WORK)) if (/^[svcyi][\w-]+$/.test(d) && !mine.has(d)) fs.rmSync(path.join(WORK, d), { recursive: true, force: true }); } catch { /* nothing yet */ }
   const loop = () => { tick().finally(() => { if (!stopping) setTimeout(loop, tickMs()); }); };
   loop();
   setInterval(tidy, 3600e3).unref();
@@ -607,7 +625,9 @@ async function stop() {
   for (const j of jobs.values()) if (j.child) j.child.kill('SIGINT');
   for (let i = 0; i < 60 && [...jobs.values()].some((j) => j.child && j.child.exitCode === null && j.child.signalCode === null); i++) await new Promise((r) => setTimeout(r, 200));
 }
+const archives = require('./archives').create({ jobs, status, get, change, all, label, workDir, makeWork, cleanWork, fetchVideo, duration, place, remove, roomFor, guess, inHours, TRIES, stopping: () => stopping });
+
 const busyNow = () => jobs.size > 0;
 const recordingNow = () => [...jobs.values()].some((j) => j.kind === 'record' || j.kind === 'save');
 
-module.exports = { live, jobs, status, start, stop, soon, busyNow, recordingNow, freeSpace, addChannel, setOptions, setOn, removeChannel, startRecording, stopRecording, addVideo, retry, remove, keepRecording, waiting, guess, inHours, explain, all, get, change };
+module.exports = { archives, live, jobs, status, start, stop, soon, busyNow, recordingNow, freeSpace, addChannel, setOptions, setOn, removeChannel, startRecording, stopRecording, addVideo, retry, remove, keepRecording, waiting, guess, inHours, explain, all, get, change };

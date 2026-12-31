@@ -1,8 +1,8 @@
 'use strict';
 // ============================================================================
 // end-to-end.js — runs the app against a pretend Twitch and pretend download
-// tools, and uses its pages the way a browser would. PART=1 or PART=2 runs half
-// of it (they don't need each other). With JELLYFIN_IMAGE set
+// tools, and uses its pages the way a browser would. PART=1, 2 or 3 runs a part
+// of it (they don't need each other; 3 is the archives). With JELLYFIN_IMAGE set
 // it instead saves a few videos, starts a real Jellyfin in Docker on that
 // folder, and checks what Jellyfin shows.
 // ============================================================================
@@ -18,7 +18,7 @@ const password = 'a-password-for-the-test';
 const PORT = 9102;
 const t = new Tester('test-output/end-to-end', 8102, {
   TWITCH_API: `http://127.0.0.1:${PORT}/gql`, TWITCH_CHAT: `ws://127.0.0.1:${PORT}/`, FAKE_URL: `http://127.0.0.1:${PORT}`, TOOLS_DIR: path.resolve('test/fake-tools'),
-  TICK_MS: '500', SCAN_MS: '2000', JELLYFIN_WAIT_MS: '500', TZ: 'America/Denver',
+  ARCHIVE_ORG: `http://127.0.0.1:${PORT}`, ARCHIVE_REST_MS: '30', TICK_MS: '500', SCAN_MS: '2000', JELLYFIN_WAIT_MS: '500', TZ: 'America/Denver',
 });
 const done = (key, seconds = 30) => t.until(`${key} to be saved`, () => t.video(key) && t.video(key).status === 'done', seconds);
 
@@ -47,9 +47,9 @@ async function main() {
   if (process.env.JELLYFIN_IMAGE) { await inJellyfin(fake, process.env.JELLYFIN_IMAGE); return t.finish(); }
 
   const part = process.env.PART || '';
-  if (part !== '2') {
+  if (!part || part === '1') {
   await t.step('things that aren\u2019t from Twitch', async () => {
-    await t.says(await t.submit('/', '/add', { links: 'https://www.youtube.com/@Grian' }), 'isn\u2019t a Twitch link');
+    await t.says(await t.submit('/', '/add', { links: 'https://www.example.com/@Grian' }), 'isn\u2019t a Twitch link');
     await t.says(await t.submit('/', '/add', { links: '  ' }), 'Paste a link');
     await t.says(await t.submit('/', '/add', { links: 'https://twitch.tv/nobody_here' }), 'Twitch doesn\u2019t know nobody_here');
     assert.equal((await t.request('/v/99999999')).status, 404);
@@ -172,7 +172,7 @@ async function main() {
   });
 
   }
-  if (part !== '1') {
+  if (!part || part === '2') {
   if (part === '2') await t.step('add a creator', async () => {
     await t.submit('/new?channels=builder', '/new', { live: 'both', past: 'latest', pastCount: '2', highlights: 'all', uploads: 'all', clips: 'all', clipCount: '1', chat: 'subtitles', skipTitle: 'rerun' });
     for (const key of ['v10000013', 'v10000012', 'v10000021', 'v10000031', 'cNiceClip-abc_1']) await done(key);
@@ -354,8 +354,134 @@ async function main() {
     assert.equal(t.video('v10000021').status, 'removed');
   });
   }
+  if (!part || part === '3') await inArchives(fake);
   fake.close();
   t.finish();
+}
+
+// ---- streams that others kept on YouTube and archive.org ----
+const LINKS = ['https://www.youtube.com/playlist?list=PLarchive0001', 'https://www.youtube.com/@BuilderVods', 'https://youtu.be/ccccccccc06', 'https://archive.org/details/twitch-builder-item'];
+const archived = () => Object.values(t.store().videos).filter((v) => v.kind === 'archive');
+const onList = () => archived().filter((v) => v.status !== 'skipped').sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1)).map((v) => `${v.startedAt.slice(0, 16)} ${v.title}`);
+async function makeList(links, more = {}) {
+  await t.submit('/archives', '/archives', { links: links.join('\n'), channel: 'builder', ...more });
+  await t.until('the list', () => { const l = Object.values(t.store().archives).pop(); return l && l.state === 'ready'; });
+  return Object.values(t.store().archives).pop().id;
+}
+async function inArchives(fake) {
+  // A stream that Twitch still has: the archive's copy gets its exact time.
+  const recent = fake.videos.find((v) => v.id === '10000013');
+  const denver = (iso) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Denver', year: '2-digit', month: 'numeric', day: 'numeric' }).format(new Date(iso));
+  fake.tube.lists['https://www.youtube.com/@BuilderVods/videos'].entries.unshift({ id: 'bbbbbbbbb08', title: `A normal day - Builder VOD ${denver(recent.at)}`, duration: 6 });
+  let id = '';
+
+  await t.step('archives: what the form doesn\u2019t take', async () => {
+    const r = await t.submit('/', '/add', { links: `${LINKS[0]} ${LINKS[2]}` });
+    assert.match(r.html, /PLarchive0001\nhttps:\/\/www\.youtube\.com\/watch\?v=ccccccccc06<\/textarea>/);
+    await t.says(await t.submit('/archives', '/archives', { links: 'https://vimeo.com/1', channel: 'builder' }), 'Paste links to YouTube');
+    await t.says(await t.submit('/archives', '/archives', { links: `${LINKS[0]} https://vimeo.com/1`, channel: 'builder' }), 'Not from YouTube or archive.org: https://vimeo.com/1');
+    await t.says(await t.submit('/archives', '/archives', { links: LINKS[0], channel: '' }), 'Whose streams are they?');
+    await t.says(await t.submit('/archives', '/archives', { links: LINKS[0], channel: 'nobody_here' }), 'Twitch doesn\u2019t know nobody_here');
+    assert.equal((await t.request('/archives/0123456789')).status, 404);
+  });
+
+  await t.step('archives: a list in the order the streams happened, even when YouTube wants a pause', async () => {
+    fake.tube.busy = 2;
+    id = await makeList([...LINKS, 'https://www.youtube.com/watch?v=ddddddddd07']);
+    assert.equal(fake.tube.busy, 0);
+    assert.deepEqual(onList(), [
+      '2019-08-18T01:51 Backseat Drivers - Driving Mad!', '2020-07-18T18:56 BUILDER IN THE CUP! LIVE',
+      '2020-08-19T18:00 Solo speedruns (part 1)', '2020-08-19T19:00 Solo speedruns (part 2)', '2020-08-20T18:00 Second day',
+      '2020-09-16T18:00 One half (1/2)', '2020-09-16T19:00 The other half (2/2)', `${recent.at.slice(0, 16)} A normal day`]);
+    assert.equal(t.video('yaaaaaaaaa03').title, 'Solo speedruns (part 1)', 'the one that was put up first');
+    assert.equal(t.video('yddddddddd07').error, 'A private video');
+    const page = await t.request(`/archives/${id}`);
+    for (const want of ['0 of 8 streams saved', 'On hold', 'Season 2020 \u00b7 6 streams', 'Aug 19, 2020', '3 videos, and 1 private or deleted', '4 videos, 1 of them known already', 'A private video']) await t.says(page, want);
+    await t.says('/activity', 'YouTube asked for a pause');
+    // Only the ones without a date, or sharing their day, were asked about one by one.
+    assert.deepEqual([...new Set(fake.tube.asked.filter((a) => a.args.includes('--print')).map((a) => a.args[a.args.length - 1].slice(-11)))].sort(), ['aaaaaaaaa01', 'aaaaaaaaa03', 'ccccccccc06', 'ddddddddd07']);
+  });
+
+  await t.step('archives: nothing comes before Start; changes by hand', async () => {
+    await wait(1500);
+    assert.equal(fake.downloads.length, 0);
+    await t.says('/', /Builder \u00b7 0 of 8 streams On hold/);
+    await t.submit(`/archives/${id}`, '/video/yaaaaaaaaa02/edit', { title: 'The <second> day', day: '2020-08-21', time: '09:30' });
+    assert.equal(t.video('yaaaaaaaaa02').startedAt, '2020-08-21T15:30:00.000Z');
+    await t.says(`/archives/${id}`, 'The <second> day');
+    await t.submit(`/archives/${id}`, `/archives/${id}/quality`, { quality: '480p30' });
+    assert.ok(archived().filter((v) => v.status === 'queued').every((v) => v.quality === '480p30'));
+  });
+
+  await t.step('archives: downloads one at a time, oldest first, with rests, and files them in order', async () => {
+    fake.fails.set('aaaaaaaaa03', ['[youtube] aaaaaaaaa03: Sign in to confirm you\u2019re not a bot. Use --cookies']);
+    fake.fails.set('bbbbbbbbb04', ['Something odd']);
+    let most = 0;
+    const count = setInterval(() => { most = Math.max(most, archived().filter((v) => v.status === 'running').length); }, 50);
+    await t.submit(`/archives/${id}`, `/archives/${id}/start`);
+    await t.until('all of them', () => archived().filter((v) => v.status === 'done').length === 8, 90);
+    clearInterval(count);
+    assert.equal(most, 1);
+    const tried = fake.downloads.map((d) => d.id);
+    assert.deepEqual(tried.slice(0, 5), ['twitch_builder_2019-08-17 19-51-46_720p_Backseat Drivers_Driving Mad!.mp4', 'ccccccccc06', 'aaaaaaaaa03', 'aaaaaaaaa03', 'aaaaaaaaa01']);
+    assert.equal(tried.filter((x) => x === 'bbbbbbbbb04').length, 2);
+    const { args } = fake.downloads.find((d) => d.id === 'aaaaaaaaa01');
+    for (const want of ['--js-runtimes', '--sleep-requests', 'vcodec:h264,res:480,fps:30,acodec:aac']) assert.ok(args.includes(want), want);
+    const files = t.files().filter((f) => f.endsWith('.mp4'));
+    assert.deepEqual(files.slice(0, 7), [
+      'Builder/Season 2019/Builder - S2019E08171951 - Backseat Drivers - Driving Mad!.mp4', 'Builder/Season 2020/Builder - S2020E07181256 - BUILDER IN THE CUP! LIVE.mp4',
+      'Builder/Season 2020/Builder - S2020E08191200 - Solo speedruns (part 1).mp4', 'Builder/Season 2020/Builder - S2020E08191300 - Solo speedruns (part 2).mp4', 'Builder/Season 2020/Builder - S2020E08210930 - The second day.mp4',
+      'Builder/Season 2020/Builder - S2020E09161200 - One half (1 - 2).mp4', 'Builder/Season 2020/Builder - S2020E09161300 - The other half (2 - 2).mp4']);
+    const nfo = t.read(files[3].replace('.mp4', '.nfo'));
+    assert.match(nfo, /<aired>2020-08-19<\/aired>/);
+    assert.match(nfo, /In this stream, Builder runs\.\n\nKept by Some Fan on YouTube\.\n\nStreamed \u00b7 August 19, 2020\nhttps:\/\/www\.youtube\.com\/watch\?v=aaaaaaaaa01</);
+    assert.doesNotMatch(nfo, /AFFILIATED/);
+    assert.doesNotMatch(t.read(files[0].replace('.mp4', '.nfo')), /someone@example/, 'nobody\u2019s mail address');
+    assert.ok(t.files().includes(files[3].replace('.mp4', '-thumb.jpg')));
+    assert.ok(!t.files().some((f) => f.endsWith('.info.json')));
+    await t.says(`/archives/${id}`, 'Finished');
+    await t.says('/saved', /The <second> day Builder/);
+  });
+
+  await t.step('archives: looking again adds only what is new, and doubles are left out', async () => {
+    fake.tube.lists['https://www.youtube.com/@BuilderVods/videos'].entries.unshift({ id: 'bbbbbbbbb10', title: 'Late - Builder VOD 9/16/20', duration: 9 }, { id: 'bbbbbbbbb11', title: 'Second day again - Builder VOD 8/21/20', duration: 6 });
+    await t.submit(`/archives/${id}`, `/archives/${id}/again`);
+    await t.until('the new one', () => (t.video('ybbbbbbbbb10') || {}).status === 'done');
+    assert.equal(t.video('ybbbbbbbbb10').episode, 9161400, 'after the two of that day');
+    assert.match(t.video('ybbbbbbbbb11').error, /The same stream as \u201cThe <second> day\u201d/);
+    assert.equal(fake.downloads.length, 11);
+    await t.submit(`/archives/${id}`, '/video/ybbbbbbbbb11/retry');
+    await t.until('the double', () => t.video('ybbbbbbbbb11').status === 'done');
+  });
+
+  await t.step('archives: Twitch\u2019s own copy isn\u2019t fetched as well, and tidying leaves archives alone', async () => {
+    await t.submit('/new?channels=builder', '/new', { live: 'record', past: 'all', keep: 'newest', keepCount: '1' });
+    await t.until('a past stream', () => Object.values(t.store().videos).some((v) => v.kind === 'past' && v.status === 'done'));
+    await wait(1500);
+    assert.equal(t.video('v10000013'), undefined);
+    assert.equal(archived().filter((v) => v.status === 'done').length, 10);
+    assert.equal(t.files().filter((f) => f.startsWith('Builder/Season 2020/') && f.endsWith('.mp4')).length, 8);
+  });
+
+  if (process.env.SHOW_PAGES) for (const p of ['/', '/archives', `/archives/${id}`]) console.log(`PAGE ${p} ${zlib.gzipSync((await t.request(p)).html).toString('base64')}`);
+
+  await t.step('archives: a restart in the middle, and removing a list', async () => {
+    fake.tube.lists['https://www.youtube.com/playlist?list=PLarchive0002'] = { title: 'More', entries: [{ id: 'eeeeeeeee01', title: '2021-01-05 New Year', duration: 6 }, { id: 'eeeeeeeee02', title: '2021-01-06 Not this one', duration: 6 }] };
+    fake.slow.add('eeeeeeeee01');
+    const other = await makeList(['https://www.youtube.com/playlist?list=PLarchive0002'], { start: 'now' });
+    await t.until('it to run', () => t.video('yeeeeeeeee01').status === 'running');
+    await t.stopApp();
+    await t.startApp();
+    await done('yeeeeeeeee01');
+    fake.slow.add('eeeeeeeee02');
+    await t.until('the next', () => t.video('yeeeeeeeee02').status === 'running');
+    await t.submit(`/archives/${other}`, `/archives/${other}/remove`);
+    await wait(1500);
+    assert.ok(!t.store().archives[other]);
+    assert.equal(t.video('yeeeeeeeee01').status, 'done');
+    assert.equal(t.video('yeeeeeeeee02').status, 'removed');
+    assert.deepEqual(fs.readdirSync(path.join(t.media, '.working')), ['.ignore'], 'nothing is left over');
+  });
 }
 
 // ---- a real Jellyfin ----
@@ -371,6 +497,8 @@ async function inJellyfin(fake, image) {
     await wait(3000);
     fake.end('nihongo', { gone: true });
     await done(`s${id}`);
+    await makeList(LINKS, { start: 'now' });
+    await t.until('the archives', () => archived().filter((v) => v.status === 'done').length === 7, 60);
   });
   await t.step(`${image} shows them as shows`, async () => {
     docker('run', '-d', '--name', 'test-jellyfin', '-p', '8096:8096', '-e', 'TZ=America/Denver', '-v', `${t.media}:/media:ro`, image);
@@ -391,12 +519,15 @@ async function inJellyfin(fake, image) {
       await call('POST', '/Library/VirtualFolders?name=Twitch&collectionType=tvshows&paths=%2Fmedia&refreshLibrary=true', { LibraryOptions: { TypeOptions: ['Series', 'Season', 'Episode'].map((Type) => ({ Type, MetadataFetchers: [], ImageFetchers: [] })) } });
       const items = async () => (await call('GET', '/Items?recursive=true&includeItemTypes=Series,Season,Episode&fields=Path,Overview,Genres,MediaStreams,Chapters')).Items;
       const episodes = async () => (await items()).filter((i) => i.Type === 'Episode' && i.Overview);
-      await t.until('Jellyfin to look through the folder', async () => (await episodes()).length === 6, 90);
+      await t.until('Jellyfin to look through the folder', async () => (await episodes()).length === 13, 90);
       const found = await items();
       console.log(found.map((i) => `    ${[i.Type, i.SeriesName, i.ParentIndexNumber, i.IndexNumber, i.Name].filter((x) => x !== undefined).join(' | ')}`).join('\n'));
       const shows = found.filter((i) => i.Type === 'Series');
       assert.deepEqual(shows.map((i) => i.Name).sort(), ['Builder', '\u65e5\u672c\u8a9e']);
       assert.ok(shows.every((i) => i.ImageTags.Primary), 'posters');
+      // The archives are in the same show, in the order they happened.
+      const old = (await call('GET', `/Shows/${shows.find((i) => i.Name === 'Builder').Id}/Episodes`)).Items.filter((i) => i.ParentIndexNumber && i.ParentIndexNumber < 2021).map((i) => `${i.ParentIndexNumber} ${i.Name}`);
+      assert.deepEqual(old, ['2019 Backseat Drivers - Driving Mad!', '2020 BUILDER IN THE CUP! LIVE', '2020 Solo speedruns (part 1)', '2020 Solo speedruns (part 2)', '2020 Second day', '2020 One half (1/2)', '2020 The other half (2/2)']);
       const day = found.find((i) => i.Name === 'A normal day');
       assert.equal(day.SeriesName, 'Builder');
       assert.equal(day.ParentIndexNumber, Number(day.PremiereDate.slice(0, 4)));
@@ -415,7 +546,7 @@ async function inJellyfin(fake, image) {
       // …a new video shows by itself…
       await t.submit('/v/10000012', '/v/10000012');
       await done('v10000012');
-      await t.until('Jellyfin to show the new one', async () => (await episodes()).length === 7, 60).catch(async (e) => {
+      await t.until('Jellyfin to show the new one', async () => (await episodes()).length === 14, 60).catch(async (e) => {
         console.log((await items()).map((i) => `    ${i.Type} ${i.Name} ${Boolean(i.Overview)}`).join('\n'), (await call('GET', '/ScheduledTasks')).filter((x) => x.State !== 'Idle' || /Scan Media/.test(x.Name)).map((x) => `    ${x.Name} ${x.State} ${JSON.stringify(x.LastExecutionResult)}`).join('\n'));
         throw e;
       });

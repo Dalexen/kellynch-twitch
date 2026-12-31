@@ -8,7 +8,10 @@ const after = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : ''
 const url = args[args.length - 1];
 (async () => {
   const id = url.split('/').pop();
-  const v = await fetch(`${process.env.FAKE_URL}/download/${id}?args=${encodeURIComponent(JSON.stringify(args))}`).then((r) => r.json());
+  const other = !/twitch\.tv/.test(url);
+  const v = await fetch(`${process.env.FAKE_URL}/${other ? 'tube' : `download/${id}`}?args=${encodeURIComponent(JSON.stringify(args))}`).then((r) => r.json());
+  if (other && v.error) { console.error(`ERROR: ${v.error}`); process.exit(1); }
+  if (v.json) { console.log(JSON.stringify(v.json)); return; }
   if (v.error) { console.error(`ERROR: [twitch:vod] ${id}: ${v.error}`); process.exit(1); }
   const part = /^\*(\d+)-(\d+)$/.exec(after('--download-sections'));
   const seconds = part ? Number(part[2]) - Number(part[1]) : v.seconds;
@@ -18,5 +21,6 @@ const url = args[args.length - 1];
   const file = after('-o').replace('%(ext)s', sound ? 'm4a' : 'mp4');
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...(sound ? [] : ['-f', 'lavfi', '-i', `testsrc2=s=${(height / 9) * 16 - ((height / 9) * 16) % 2}x${height}:r=10:d=${seconds}`]), '-f', 'lavfi', '-i', `sine=f=300:d=${seconds}`,
     ...(sound ? [] : ['-c:v', 'libx264', '-preset', 'ultrafast']), '-c:a', 'aac', '-metadata', `comment=${id}`, file]);
+  if (args.includes('--write-info-json')) require('fs').writeFileSync(after('-o').replace('%(ext)s', 'info.json'), JSON.stringify(v.info || {}));
   console.log('[VideoRemuxer] Remuxing');
 })();

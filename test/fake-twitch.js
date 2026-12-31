@@ -38,6 +38,44 @@ function start(port) {
   const sockets = new Map();                  // login → [socket]
   let next = 500000001;
   let down = false;
+  // Archives on a pretend YouTube and archive.org. busy: how many of the next questions are answered with "not a bot?".
+  const tube = {
+    busy: 0, asked: [],
+    lists: {
+      'https://www.youtube.com/playlist?list=PLarchive0001': { title: 'All of Builder\u2019s streams', entries: [
+        { id: 'aaaaaaaaa02', title: '[8-20-20] Second day', duration: 6 }, { id: 'aaaaaaaaa01', title: '[8-19-20] Solo speedruns', duration: 6 }, { id: 'aaaaaaaaa03', title: '[8-19-20] Solo speedruns', duration: 4 },
+        { id: 'aaaaaaaaa09', title: '[Private video]', duration: null }] },
+      'https://www.youtube.com/@BuilderVods/videos': { title: 'BuilderVods - Videos', channel: 'BuilderVods', entries: [
+        { id: 'bbbbbbbbb05', title: 'The other half - Builder VOD 9/16/20 (2/2)', duration: 5 }, { id: 'bbbbbbbbb04', title: 'One half - Builder VOD 9/16/20 (1/2)', duration: 5 },
+        { id: 'aaaaaaaaa02', title: '[8-20-20] Second day', duration: 6 }] },
+      'https://www.youtube.com/@BuilderVods/streams': null,
+    },
+    videos: {
+      aaaaaaaaa01: { published: 1598000000, about: 'In this stream, Builder runs.\nhttps://www.twitch.tv/builder\nI AM NOT AFFILIATED WITH BUILDER' }, aaaaaaaaa03: { published: 1597990000 }, aaaaaaaaa02: { published: 1598100000 },
+      bbbbbbbbb04: { published: 1600400000 }, bbbbbbbbb05: { published: 1600500000 },
+      ccccccccc06: { title: 'BUILDER IN THE CUP! LIVE', seconds: 5, live: 1595098590, published: 1595098000, channel: 'Builder' },
+      ddddddddd07: { error: 'Private video. Sign in if you\u2019ve been granted access to this video' },
+    },
+    items: { 'twitch-builder-item': { metadata: { title: 'Twitch builder', date: '2019-08-17', publicdate: '2019-08-18 07:28:10', uploader: 'someone@example.com' }, files: [
+      { name: 'twitch_builder_2019-08-17 19-51-46_720p_Backseat Drivers_Driving Mad!.mp4', source: 'original', length: '5.01', size: '1000000' }, { name: 'x.jpg', source: 'original' }, { name: 'small.mp4', source: 'derivative', length: '5' }] } },
+  };
+  const everyone = () => [...Object.values(tube.lists).flatMap((l) => (l ? l.entries : [])), ...Object.entries(tube.videos).map(([id, v]) => ({ id, title: v.title, duration: v.seconds }))];
+  function ask(args) {
+    const target = args[args.length - 1];
+    tube.asked.push({ at: Date.now(), args });
+    if (target.includes('/download/')) { downloads.push({ id: decodeURIComponent(target.split('/').pop()), at: Date.now(), args }); return { seconds: 5, info: {} }; }
+    if (tube.busy > 0) { tube.busy -= 1; return { error: '[youtube] x: Sign in to confirm you\u2019re not a bot. Use --cookies' }; }
+    if (args.includes('-J')) return tube.lists[target] ? { json: tube.lists[target] } : { error: '[youtube:tab] This channel does not have a streams tab' };
+    const id = target.split('=').pop();
+    const v = { ...tube.videos[id] };
+    const e = everyone().find((x) => x.id === id && x.title) || {};
+    if (v.error) return { error: `[youtube] ${id}: ${v.error}` };
+    if (args.includes('--print')) return { json: { id, title: v.title || e.title, timestamp: v.published, release_timestamp: v.live || null, duration: v.seconds || e.duration, live_status: v.live ? 'was_live' : 'not_live', channel: v.channel || 'Some Fan' } };
+    downloads.push({ id, at: Date.now(), args });
+    const f = fails.get(id);
+    if (f && f.length) return { error: f.shift() };
+    return { seconds: v.seconds || e.duration, slow: slow.has(id), info: { description: v.about || '', channel: v.channel || 'Some Fan', thumbnail: '' } };
+  }
 
   const pic = (name) => `${url}/pic/${name}.jpg`;
   const node = (v) => ({
@@ -79,6 +117,8 @@ function start(port) {
       const v = videos.find((x) => x.id === id);
       return json({ seconds: v ? v.seconds : 4, slow: slow.has(id) });
     }
+    if (u.pathname === '/tube') return json(ask(JSON.parse(u.searchParams.get('args'))));
+    if (u.pathname.startsWith('/metadata/')) return json(tube.items[u.pathname.slice(10)] || {});
     if (u.pathname.startsWith('/pic/')) { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(jpeg); }
     json({ error: 'not found' }, 404);
   });
@@ -106,7 +146,7 @@ function start(port) {
   });
 
   const fake = {
-    url, users, videos, live, fails, slow, requests, downloads,
+    url, users, videos, live, fails, slow, requests, downloads, tube,
     setDown: (v) => { down = v; },
     goLive(login, title, game = 'Minecraft', more = {}) {
       const id = String(next++);

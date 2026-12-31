@@ -29,6 +29,8 @@ jobs:
             half: 1
           - part: app 2
             half: 2
+          - part: archives
+            half: 3
           - part: jellyfin 10
             image: jellyfin/jellyfin:10.11.10
           - part: jellyfin 12

@@ -26,5 +26,7 @@ module.exports = {
   TWITCH_CHAT: env('TWITCH_CHAT', 'wss://irc-ws.chat.twitch.tv:443'),
   TOOLS_DIR: env('TOOLS_DIR', ''),                         // a folder with streamlink and yt-dlp; empty = installed and updated by the app
   TICK_MS: Number(env('TICK_MS', '0')),                    // how often channels are checked; 0 = the setting on the Settings page
+  ARCHIVE_ORG: env('ARCHIVE_ORG', 'https://archive.org').replace(/\/+$/, ''),
+  ARCHIVE_REST_MS: Number(env('ARCHIVE_REST_MS', '60000')),  // the shortest rest between two downloads from an archive
   SCAN_MS: Number(env('SCAN_MS', String(30 * 60e3))),      // how often a channel's videos are looked through
 };

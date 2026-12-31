@@ -6,6 +6,9 @@
 //   channels: { "<login>": { … } }        // the channels to follow, each with its own options
 //   videos:   { "<key>": { … } }          // every video the app knows: waiting, saved, failed, removed
 //                                         //   key: s<stream> recorded live, v<video>, c<clip>
+//                                         //   y<YouTube video>, i<archive.org file>: from someone's archive
+//   archives: { "<id>": { … } }           // the lists on the Archives page (lib/archives.js)
+//   youtube:  { until, wait }             // YouTube asked for a pause until then
 //   log:      [{ at, text }]              // the newest 500 events
 // Written safely: to a temporary file first, then renamed over the old one.
 // Progress (percent, speed) is only kept in memory (lib/engine.js).
@@ -38,6 +41,8 @@ function load() {
   state.options = state.options || {};
   state.channels = state.channels || {};
   state.videos = state.videos || {};
+  state.archives = state.archives || {};
+  state.youtube = state.youtube || { until: 0, wait: 0 };
   state.log = Array.isArray(state.log) ? state.log : [];
   return state;
 }

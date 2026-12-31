@@ -11,6 +11,7 @@ const chat = require('../app/lib/chat');
 const jf = require('../app/lib/jellyfin');
 const twitch = require('../app/lib/twitch');
 const { explain } = require('../app/lib/engine');
+const sources = require('../app/lib/sources');
 
 test('links people paste', () => {
   const channel = (login) => ({ kind: 'channel', login });
@@ -111,4 +112,46 @@ test('reading Twitch\u2019s answers', () => {
   assert.equal(twitch.streamOf({}), '');
   assert.deepEqual(explain('ERROR: [twitch:vod] 12: This video is only available to subscribers'), { text: 'Only for the channel\u2019s subscribers', final: true });
   assert.equal(explain('WARNING: x\nERROR: [twitch:vod] v12: Unable to download: timed out\n').text, 'Unable to download: timed out');
+});
+
+test('links to archives', () => {
+  const yt = 'https://www.youtube.com';
+  for (const [text, want] of [
+    [`${yt}/playlist?list=PLIsLg1EM6LgyoeavEu3RO5WO-aNxFEup3`, 'playlist PLIsLg1EM6LgyoeavEu3RO5WO-aNxFEup3'], [`${yt}/@TheGrumboArchive/videos`, 'channel @TheGrumboArchive videos'], [`${yt}/@GrianFanmadeVodArchive`, 'channel @GrianFanmadeVodArchive videos,streams'],
+    [`${yt}/channel/UC1234567890abcdefghijkl/streams`, 'channel channel/UC1234567890abcdefghijkl streams'], [`${yt}/watch?v=E1wyo1vJQfk&list=PLxxxxxxxxxxxx&index=2`, 'video E1wyo1vJQfk'], ['youtu.be/E1wyo1vJQfk?si=x', 'video E1wyo1vJQfk'], [`${yt}/live/E1wyo1vJQfk`, 'video E1wyo1vJQfk'],
+    ['https://archive.org/details/twitch-grianmc-2025-08-17-21-16-01-720p-phasmophobia-ghost-time', 'item twitch-grianmc-2025-08-17-21-16-01-720p-phasmophobia-ghost-time'],
+    [`${yt}/`, null], [`${yt}/feed/history`, null], [`${yt}/watch?v=short`, null], ['https://archive.org/search?query=x', null], ['https://youtube.com.example.com/@x', null], ['https://www.twitch.tv/grian', null], [`${yt}/@%zz`, null],
+  ]) { const [one] = sources.parse(text).found; assert.equal(one ? [one.kind, one.id, ...(one.tabs ? [one.tabs.join()] : [])].join(' ') : null, want, text); }
+  assert.deepEqual(sources.parse(`${yt}/@a_b, ${yt}/@a_b\nand https://example.com/x`), { found: [{ site: 'youtube', kind: 'channel', id: '@a_b', url: `${yt}/@a_b`, tabs: ['videos', 'streams'] }], unknown: ['https://example.com/x'] });
+});
+
+test('dates and titles the way archives write them', () => {
+  const read = (t, o) => { const r = sources.readTitle(t, ['Grian', 'grian'], o); return [r.day, r.time, r.part, r.title].join('|'); };
+  for (const [text, want] of [
+    ['[8-19-26] Solo speedruns', '2026-08-19||0|Solo speedruns'], ['[10-31-25] - R.E.P.O Update /w GIGS!', '2025-10-31||0|R.E.P.O Update /w GIGS!'],
+    ['Hermycwaft - Grian VOD 9/16/26 (2/2)', '2026-09-16||2|Hermycwaft (2/2)'], ['Final life combat matches - Grian VOD 12/22/26 [FINAL LIFE SPOILERS]', '2026-12-22||0|Final life combat matches [FINAL LIFE SPOILERS]'],
+    ['Minecraft then DND! / GIGGS DND: Episode 11 - MR WIZARD / Heartfall! - Grian VOD 10/15/26', '2026-10-15||0|Minecraft then DND! / GIGGS DND: Episode 11 - MR WIZARD / Heartfall!'],
+    ['2025-08-17 A day', '2025-08-17||0|A day'], ['Fun (2025.08.17 19:51)', '2025-08-17|19:51:00|0|Fun'], ['Stream of June 7, 2020', '2020-06-07||0|Stream of'], ['Farming, 7th June 2020', '2020-06-07||0|Farming'],
+    ['MCC PRIDE 2021: LIVE! [Pink Parrots]', '||0|MCC PRIDE 2021: LIVE! [Pink Parrots]'], ['The 1.20 UPDATE!', '||0|The 1.20 UPDATE!'], ['MCC 26: HALLOWEEN', '||0|MCC 26: HALLOWEEN'], ['Speedrun 13:45.20 record', '||0|Speedrun 13:45.20 record'], ['25/12/26 Christmas', '2026-12-25||0|Christmas'],
+  ]) assert.equal(read(text), want, text);
+  assert.equal(sources.dayFirst(['1/9/26', '16/9/26']), true);
+  assert.equal(sources.dayFirst(['1/9/26', '9/16/26']), false);
+  assert.equal(read('Farm 1/9/26', { first: true }), '2026-09-01||0|Farm');
+  assert.deepEqual(sources.readFileName('twitch_grianmc_2025-08-17 19-51-46_720p_Backseat Drivers_Driving Gem Mad!.mp4'), { title: 'Backseat Drivers - Driving Gem Mad!', day: '2025-08-17', time: '19:51:46', part: 0 });
+  assert.equal(sources.plainAbout('Originally streamed on the 11th of November\nhttps://www.twitch.tv/grian\n\nI AM NOT AFFILIATED WITH GRIAN\n\n00:05:23 Stream starts\nIn this stream, Grian plays golf!\nChat archive: https://x.y'), 'In this stream, Grian plays golf!');
+});
+
+test('streams of one day in order', () => {
+  const v = (key, day, title, published, part = 0) => ({ key, day, title, published, part });
+  const got = (list, before) => sources.arrange(list, before).sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1)).map((x) => `${x.key} ${x.startedAt.slice(5, 16)} ${x.title}`);
+  assert.deepEqual(got([v('a', '2026-08-19', 'Solo', 20), v('b', '2026-08-19', 'Solo', 10), v('c', '2026-01-02', 'Other', 5)]), ['c 01-02T19:00 Other', 'b 08-19T18:00 Solo (part 1)', 'a 08-19T19:00 Solo (part 2)']);
+  assert.deepEqual(got([v('a', '2026-09-16', 'X (2/2)', 1, 2), v('b', '2026-09-16', 'Y (1/2)', 2, 1)], () => 1), ['b 09-16T19:00 Y (1/2)', 'a 09-16T20:00 X (2/2)']);
+});
+
+test('what YouTube says when something is wrong', () => {
+  assert.ok(sources.wantsPause('ERROR: [youtube] x: Sign in to confirm you\u2019re not a bot. Use --cookies'));
+  assert.ok(sources.wantsPause('HTTP Error 429: Too Many Requests'));
+  assert.ok(!sources.wantsPause('ERROR: [youtube] x: Private video'));
+  assert.equal(sources.reason('WARNING: x\nERROR: [youtube] abc: Private video. Sign in if you\'ve been granted access'), 'A private video');
+  assert.equal(sources.reason('ERROR: [youtube] abc: Something new'), 'Something new');
 });

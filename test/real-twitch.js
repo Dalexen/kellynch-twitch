@@ -3,10 +3,14 @@
 // real-twitch.js — a short try with the real Twitch and the real tools, in the
 // same kind of container servers use (node:22-alpine): the app installs
 // streamlink and yt-dlp, downloads 20 seconds of a NASA stream with its chat and
-// one clip, and records whoever is live for half a minute in the smallest quality.
+// one clip, and records whoever is live for half a minute in the smallest quality;
+// and asks YouTube and archive.org for a list.
 // Nothing is kept. Run it by hand: it depends on Twitch being up.
 // ============================================================================
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
 const { Tester, wait, text } = require('./browser');
 
 const t = new Tester('/tmp/real', 8102, { TICK_MS: '20000', TZ: 'UTC' });
@@ -57,6 +61,21 @@ async function main() {
       assert.ok(Number(p.format.duration) > 8);
     }),
   ]);
+  await t.step('YouTube and archive.org list what they have', async () => {
+    const folder = path.join(t.data, 'tools');
+    const bin = path.join(folder, fs.readdirSync(folder).sort().pop(), 'bin');
+    const code = `const s = require('./app/lib/sources'); const tools = require('./app/lib/tools');
+      tools.start().then(async () => {
+        const [playlist, video, item] = s.parse('https://www.youtube.com/playlist?list=PLzH6n4zXuckpfMu_4Ff8E7Z1behQks5ba https://youtu.be/BaW_jenozKc https://archive.org/details/Cops1922').found;
+        const asked = async (what) => { try { return await what(); } catch (e) { if (e.pause) return e.message; throw e; } };
+        const [a, b] = [await asked(() => s.list(playlist)), await asked(() => s.lookUp(video.url))];
+        console.log(JSON.stringify([a.videos ? [a.name, a.videos.length, a.videos[0].original, a.videos[0].seconds] : a, b, (await s.list(item)).videos]));
+      }).catch((e) => { console.error(e); process.exit(1); });`;
+    const [playlist, video, item] = JSON.parse(execFileSync(process.execPath, ['-e', code], { env: { ...process.env, TOOLS_DIR: bin, DATA_DIR: '/tmp/none' } }).toString());
+    // YouTube often doesn't talk to test computers; that isn't the app's fault.
+    console.log(`    YouTube: ${JSON.stringify(playlist)}\n    a video in YouTube: ${JSON.stringify(video)}\n    archive.org: ${item.map((v) => `${v.original} ${v.seconds} s in ${v.known.day}`).join(', ')}`);
+    assert.ok(item.length && item.every((v) => /^https:\/\/archive\.org\/download\//.test(v.file)));
+  });
   t.finish();
 }
 main().catch((e) => { console.error(e); t.failures += 1; t.finish(); });

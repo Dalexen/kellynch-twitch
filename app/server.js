@@ -6,6 +6,7 @@
 //  • lib/engine.js watches the channels, records, downloads and tidies up.
 //  • lib/twitch.js asks Twitch what there is; lib/tools.js keeps streamlink
 //    and yt-dlp, which do the downloading, up to date.
+//  • lib/archives.js brings in streams others kept on YouTube or archive.org.
 //  • lib/jellyfin.js names and describes the files.
 //  • The pages (port 8102) are here and in lib/views.js.
 //  • Signing in: home accounts (Accounts or WebMail) or the app's own admin
@@ -26,6 +27,7 @@ const twitch = require('./lib/twitch');
 const tools = require('./lib/tools');
 const engine = require('./lib/engine');
 const jellyfin = require('./lib/jellyfin');
+const sources = require('./lib/sources');
 const V = require('./lib/views');
 const signin = require('./lib/signin');
 
@@ -68,7 +70,7 @@ const back = (req, fallback = '/') => { try { const u = new URL(req.headers.refe
 // Everything the lists on the pages need.
 const facts = (s, csrf) => {
   const st = store.load();
-  return { csrf, admin: s.admin, videos: Object.values(st.videos), channels: st.channels, live: engine.live, jobs: engine.jobs, queue: engine.waiting(), status: engine.status, tools: tools.state, inHours: engine.inHours() };
+  return { csrf, admin: s.admin, videos: Object.values(st.videos), channels: st.channels, live: engine.live, jobs: engine.jobs, queue: engine.waiting(), archives: engine.archives, status: engine.status, tools: tools.state, inHours: engine.inHours() };
 };
 
 // Send a file from the media folder (with ranges, so a player can jump around).
@@ -114,6 +116,8 @@ async function pages(req, res, url, s, csrf) {
   // ---- adding ----
   if (p === '/add' && post) {
     const { found, unknown } = links.parse(form.links);
+    // Links to YouTube or archive.org: someone's archive of streams.
+    if (!found.length && unknown.length && sources.parse(form.links).found.length) return U.redirect(res, `/archives?links=${encodeURIComponent(sources.parse(form.links).found.map((l) => l.url).join('\n').slice(0, 3000))}#add`);
     const sorry = unknown.length ? ` Not from Twitch: ${unknown.slice(0, 5).join(', ')}.` : '';
     if (!found.length) { setFlash(s, unknown.length ? `That isn\u2019t a Twitch link or channel name.${sorry}` : 'Paste a link to a creator, stream or clip first.', 'error'); return U.redirect(res, '/'); }
     if (found.length === 1 && !unknown.length) {
@@ -209,9 +213,39 @@ async function pages(req, res, url, s, csrf) {
     }
   }
 
+  // ---- streams from other people's archives ----
+  if (p === '/archives' && !post) return U.html(res, V.archivesPage({ ...facts(s, csrf), options: defaults(), links: String(url.searchParams.get('links') || '').slice(0, 3000), ...takeFlash(s) }));
+  if (p === '/archives' && post) {
+    const { found, unknown } = sources.parse(form.links);
+    const [who1] = links.parse(form.channel).found.filter((x) => x.kind === 'channel');
+    const wrong = (m) => { setFlash(s, m, 'error'); return U.redirect(res, `/archives?links=${encodeURIComponent(String(form.links || '').slice(0, 3000))}#add`); };
+    if (!found.length) return wrong('Paste links to YouTube videos, playlists or channels, or to archive.org.');
+    if (unknown.length) return wrong(`Not from YouTube or archive.org: ${unknown.slice(0, 5).join(', ')}`);
+    if (!who1) return wrong('Whose streams are they? Enter the creator\u2019s name on Twitch.');
+    const known = store.load().channels[who1.login] || (await twitch.channels([who1.login])).get(who1.login);
+    if (!known) return wrong(`Twitch doesn\u2019t know ${who1.login}.`);
+    const id = engine.archives.add({ links: found.slice(0, 50), login: known.login, name: known.name, quality: rules.QUALITIES[form.quality] ? form.quality : 'best', hold: form.start === 'hold' }, who(s));
+    return U.redirect(res, `/archives/${id}`);
+  }
+  m = /^\/archives\/([0-9a-f]{10})(?:\/(now|start|hold|quality|again|remove))?$/.exec(p);
+  if (m) {
+    const l = engine.archives.list(m[1]);
+    if (!l) return post || m[2] === 'now' ? U.redirect(res, '/archives') : fail('Not found', 'That list isn\u2019t there (any more).');
+    const d = () => ({ ...facts(s, csrf), l, list: engine.archives.videosOf(l.id), guess: engine.guess });
+    if (m[2] === 'now' && !post) return U.send(res, 200, V.archiveNowHtml(d()), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    if (!m[2] && !post) return U.html(res, V.archivePage({ ...d(), ...takeFlash(s) }));
+    if (!post || !m[2]) return U.redirect(res, `/archives/${l.id}`);
+    if (!admin && l.by !== who(s)) return fail('Not allowed', 'Only the person who added this list, or an administrator, can change it.', 403);
+    if (m[2] === 'start' || m[2] === 'hold') { engine.archives.setHold(l.id, m[2] === 'hold'); store.event(`${who(s)} ${m[2] === 'hold' ? 'put on hold' : 'started'} ${l.name}\u2019s archives`); }
+    if (m[2] === 'quality' && rules.QUALITIES[form.quality]) { engine.archives.setQuality(l.id, form.quality); setFlash(s, 'Saved. It counts for everything that isn\u2019t downloaded yet.'); }
+    if (m[2] === 'again') engine.archives.again(l.id);
+    if (m[2] === 'remove') { engine.archives.remove(l.id); store.event(`${who(s)} removed a list of ${l.name}\u2019s archives`); setFlash(s, 'Removed. Streams that were saved already are still there.'); return U.redirect(res, '/archives'); }
+    return U.redirect(res, `/archives/${l.id}`);
+  }
+
   // ---- saved videos, and the buttons beside every video ----
   if (p === '/saved' && !post) return U.html(res, V.savedPage({ ...facts(s, csrf), login: url.searchParams.get('c') || '', pageNo: Number(url.searchParams.get('p')) || 1, ...takeFlash(s) }));
-  m = /^\/video\/([\w%-]+)(?:\/(file|picture|chat|stop|remove|retry|first|keep|unkeep|recording))?$/.exec(p);
+  m = /^\/video\/([\w%-]+)(?:\/(file|picture|chat|stop|remove|retry|first|keep|unkeep|recording|edit))?$/.exec(p);
   if (m) {
     const key = decodeURIComponent(m[1]);
     const v = engine.get(key);
@@ -242,7 +276,12 @@ async function pages(req, res, url, s, csrf) {
     }
     if (m[2] === 'stop') engine.stopRecording(key);
     if (m[2] === 'retry') engine.retry(key);
-    if (m[2] === 'first') { engine.change(key, { byHand: true, nextTry: 0 }); engine.soon(); }
+    if (m[2] === 'first') { engine.change(key, v.kind === 'archive' ? { first: Date.now(), nextTry: 0 } : { byHand: true, nextTry: 0 }); engine.soon(); }
+    if (m[2] === 'edit') {
+      const ok = engine.archives.edit(key, form);
+      if (ok && v.status === 'skipped' && engine.get(key).startedAt) engine.retry(key);
+      setFlash(s, ok ? 'Saved.' : 'That one can\u2019t be changed any more.', ok ? 'ok' : 'error');
+    }
     if (m[2] === 'recording') engine.keepRecording(key);
     if (m[2] === 'keep' || m[2] === 'unkeep') engine.change(key, { keep: m[2] === 'keep' });
     return U.redirect(res, back(req));

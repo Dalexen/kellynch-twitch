@@ -34,6 +34,10 @@
 .kt-value .kt-num { width: 74px; }
 .kt-value .kt-date { width: 140px; }
 .kt-value .kt-time { width: 90px; }
+.kt-edit { margin-top: 3px; }
+.kt-edit form { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 4px; }
+.kt-edit .cl-input { width: auto; }
+.kt-edit [name=title] { flex: 1 1 220px; max-width: 420px; }
 .kt-check { display: inline-flex; gap: 6px; align-items: center; }
 .kt-check input { margin: 0; }
 details > summary { cursor: pointer; }
