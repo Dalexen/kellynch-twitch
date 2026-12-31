@@ -388,7 +388,7 @@ async function inJellyfin(fake, image) {
       await call('POST', '/Startup/User', { Name: 'test', Password: password });
       await call('POST', '/Startup/Complete');
       token = (await call('POST', '/Users/AuthenticateByName', { Username: 'test', Pw: password })).AccessToken;
-      await call('POST', '/Library/VirtualFolders?name=Twitch&collectionType=tvshows&paths=%2Fmedia&refreshLibrary=true', { LibraryOptions: {} });
+      await call('POST', '/Library/VirtualFolders?name=Twitch&collectionType=tvshows&paths=%2Fmedia&refreshLibrary=true', { LibraryOptions: { TypeOptions: ['Series', 'Season', 'Episode'].map((Type) => ({ Type, MetadataFetchers: [], ImageFetchers: [] })) } });
       const items = async () => (await call('GET', '/Items?recursive=true&includeItemTypes=Series,Season,Episode&fields=Path,Overview,Genres,MediaStreams,Chapters')).Items;
       const episodes = async () => (await items()).filter((i) => i.Type === 'Episode' && i.Overview);
       await t.until('Jellyfin to look through the folder', async () => (await episodes()).length === 6, 90);

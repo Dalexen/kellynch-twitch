@@ -41,7 +41,9 @@ Install. Then open `http://<server>:8102`.
 - Set `TZ` to your time zone before the first download: dates and episode
   numbers use it.
 - Videos go to `/DATA/Media/Twitch`. In Jellyfin, add that folder as a library
-  of the kind **Shows**.
+  of the kind **Shows**, and untick all metadata and image downloaders for it:
+  every video comes with its own details, and an online lookup would mix up a
+  channel with a TV show of the same name.
 - To connect Jellyfin, open **Settings** in the app, enter Jellyfin's address,
   and type the code you get into Jellyfin's **Quick Connect**.
 

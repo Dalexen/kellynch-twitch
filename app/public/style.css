@@ -54,3 +54,11 @@ audio.kt-player { background: none; }
   .kt-table .nowrap { white-space: normal; }
   .kt-actions { margin-left: 0; }
 }
+/* On a phone the menu is a row of tabs under the header. */
+@media (max-width: 640px) {
+  .cl-body { flex-direction: column; }
+  .cl-nav { display: block; width: auto; min-width: 0; padding: 0; border-right: 0; border-bottom: 1px solid var(--cl-line); overflow-x: auto; flex: none; }
+  .cl-nav-head { display: none; }
+  .cl-navlist { display: flex; gap: 2px; padding: 5px 6px; width: max-content; }
+  .cl-nav .cl-item { padding: 6px 8px; white-space: nowrap; }
+}

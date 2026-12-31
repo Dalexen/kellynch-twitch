@@ -17,7 +17,7 @@ const QUALITIES = {
   audio: { label: 'Sound only (.m4a, not shown in Jellyfin)', height: 0, fps: 0 },
 };
 const LIVE = {
-  both: 'Record it live, then swap in the complete past stream',
+  both: 'Record live, then swap in the full stream',
   record: 'Record it live',
   after: 'Wait until it\u2019s over, then download the past stream',
   off: 'Don\u2019t save new streams',
