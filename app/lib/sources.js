@@ -171,7 +171,9 @@ async function list(link) {
 }
 // One video's own facts.
 async function lookUp(url) {
-  const j = await ytdlp(['--no-playlist', '--skip-download', '--ignore-no-formats-error', '--print', '%(.{id,title,timestamp,release_timestamp,upload_date,duration,live_status,channel})j', url]);
+  const j = await ytdlp(['--no-playlist', '--skip-download', '--print', '%(.{id,title,timestamp,release_timestamp,upload_date,duration,live_status,channel})j', url]);
+  // (Never "--ignore-no-formats-error": yt-dlp would then answer without any facts when YouTube refuses.)
+  if (!j.duration && !j.timestamp && !j.upload_date) throw new Error('YouTube didn\u2019t say anything about it');
   const date = /^(\d{4})(\d\d)(\d\d)$/.exec(j.upload_date || '');
   return { original: j.title || '', seconds: Math.round(j.duration || 0), keeper: j.channel || '', live: /^(was_live|post_live)$/.test(j.live_status || '') && j.release_timestamp ? j.release_timestamp * 1000 : 0, published: j.timestamp ? j.timestamp * 1000 : date ? new Date(date[1], date[2] - 1, date[3], 12).getTime() : 0 };
 }

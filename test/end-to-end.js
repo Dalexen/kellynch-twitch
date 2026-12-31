@@ -426,6 +426,7 @@ async function inArchives(fake) {
     assert.deepEqual(tried.slice(0, 5), ['twitch_builder_2019-08-17 19-51-46_720p_Backseat Drivers_Driving Mad!.mp4', 'ccccccccc06', 'aaaaaaaaa03', 'aaaaaaaaa03', 'aaaaaaaaa01']);
     assert.equal(tried.filter((x) => x === 'bbbbbbbbb04').length, 2);
     const { args } = fake.downloads.find((d) => d.id === 'aaaaaaaaa01');
+    assert.ok(!fake.tube.asked.some((a) => a.args.includes('--ignore-no-formats-error')));
     for (const want of ['--js-runtimes', '--sleep-requests', 'vcodec:h264,res:480,fps:30,acodec:aac']) assert.ok(args.includes(want), want);
     const files = t.files().filter((f) => f.endsWith('.mp4'));
     assert.deepEqual(files.slice(0, 7), [
