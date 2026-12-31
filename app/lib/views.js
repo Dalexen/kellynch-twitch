@@ -43,7 +43,8 @@ const hours = (s) => (s < 5400 ? plural(Math.round(s / 60), 'minute') : plural(M
 const videoUrl = (v) => `/video/${encodeURIComponent(v.key)}`;
 const KIND = { live: 'Stream', past: 'Stream', highlight: 'Highlight', upload: 'Upload', clip: 'Clip', archive: 'Stream' };
 // When a stream was: an archive often only tells the day.
-const dated = (v) => (!v.startedAt ? v.day || '' : v.dateOnly ? new Date(v.startedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : fmtTime(v.startedAt));
+const dated = (v) => (!v.startedAt ? v.day || '' : v.kind !== 'archive' ? fmtTime(v.startedAt)
+  : new Date(v.startedAt).toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', ...(v.dateOnly ? {} : { hour: 'numeric', minute: '2-digit' }) }));
 const icon = (c) => (c && c.picture ? `<img class="kt-face" src="${esc(c.picture.replace(/-(\d+)x\1\./, '-70x70.'))}" alt="" loading="lazy">` : '<span class="kt-face"></span>');
 const channelLink = (v, channels) => (channels[v.login] ? `<a href="/c/${esc(v.login)}">${esc(v.channel)}</a>` : esc(v.channel));
 

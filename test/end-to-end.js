@@ -397,7 +397,7 @@ async function inArchives(fake) {
     assert.equal(t.video('yaaaaaaaaa03').title, 'Solo speedruns (part 1)', 'the one that was put up first');
     assert.equal(t.video('yddddddddd07').error, 'A private video');
     const page = await t.request(`/archives/${id}`);
-    for (const want of ['0 of 8 streams saved', 'On hold', 'Season 2020 \u00b7 6 streams', 'Aug 19, 2020', '3 videos, and 1 private or deleted', '4 videos, 1 of them known already', 'A private video']) await t.says(page, want);
+    for (const want of ['0 of 8 streams saved', 'On hold', 'Season 2020 \u00b7 6 streams', 'Aug 19, 2020', 'Jul 18, 2020, 12:56 PM', '3 videos, and 1 private or deleted', '4 videos, 1 of them known already', 'A private video']) await t.says(page, want);
     await t.says('/activity', 'YouTube asked for a pause');
     // Only the ones without a date, or sharing their day, were asked about one by one.
     assert.deepEqual([...new Set(fake.tube.asked.filter((a) => a.args.includes('--print')).map((a) => a.args[a.args.length - 1].slice(-11)))].sort(), ['aaaaaaaaa01', 'aaaaaaaaa03', 'ccccccccc06', 'ddddddddd07']);
