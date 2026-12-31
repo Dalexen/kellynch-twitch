@@ -227,20 +227,28 @@ async function quickStart(url) {
       Object.assign(quick, { code: '', secret: '' });
       const name = await connect(url, a.AccessToken).catch(() => { throw new Error('That worked, but the person who typed the code isn\u2019t an administrator in Jellyfin.'); });
       store.event(`Connected to Jellyfin: ${name}`);
-      refreshNow().catch(() => {});
+      refresh(0);
     } catch (e) { if (quick.secret !== mine && quick.secret) return; clearInterval(timer); Object.assign(quick, { code: '', secret: '', error: e.message }); }
   }, 2500);
   timer.unref();
 }
 function disconnect() { store.update((s) => { s.settings.jellyfin = { url: s.settings.jellyfin.url, key: '', device: s.settings.jellyfin.device }; }); }
 
-const refreshNow = () => { const { url, key } = store.load().settings.jellyfin; return call('POST', '/Library/Refresh', { url, key }); };
+// Ask Jellyfin to look for new videos. Asking while it is already looking would make it stop and
+// start over, and a video it was just adding would stay without its title: so wait for it to finish.
+async function refreshNow() {
+  const at = store.load().settings.jellyfin;
+  const scan = [].concat(await call('GET', '/ScheduledTasks', at)).find((t) => t.Key === 'RefreshLibrary');
+  if (scan && scan.State !== 'Idle') { refresh(Math.min(WAIT, 20e3)); return; }
+  await call('POST', '/Library/Refresh', at);
+}
 // A minute after the last change: ten videos in a row ask Jellyfin to look once, not ten times.
+const WAIT = Number(process.env.JELLYFIN_WAIT_MS || 60e3);
 let timer = null;
-function refresh() {
+function refresh(wait = WAIT) {
   if (!connected()) return;
   clearTimeout(timer);
-  timer = setTimeout(() => refreshNow().catch((e) => console.error(`Jellyfin wasn't told about the new videos: ${e.message}`)), Number(process.env.JELLYFIN_WAIT_MS || 60e3));
+  timer = setTimeout(() => refreshNow().catch((e) => console.error(`Jellyfin wasn't told about the new videos: ${e.message}`)), wait);
   timer.unref();
 }
 

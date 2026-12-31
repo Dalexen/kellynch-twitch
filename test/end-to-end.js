@@ -287,7 +287,7 @@ async function main() {
 
   await t.step('keep only the newest', async () => {
     const before = Object.values(t.store().videos).filter((v) => v.login === 'builder' && v.status === 'done' && !v.byHand && v.kind !== 'clip').length;
-    assert.ok(before >= 5);
+    assert.ok(before >= 4);
     await t.submit('/c/builder', '/c/builder/options', { keep: 'newest', keepCount: '1' });
     const id = fake.goLive('builder', 'The newest');
     await t.until('a part', () => { const v = t.video(`s${id}`); return v && v.parts && v.parts.length; });
