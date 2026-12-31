@@ -101,8 +101,12 @@ async function picture(url, dest) {
 }
 
 // The show itself: what it's about, a poster and a backdrop. Files that are there
-// already are left alone, so you can put in your own.
-async function prepareShow(show, channel) {
+// already are left alone, so you can put in your own. No <lockdata> here: Jellyfin passes a
+// show's lock on to every later video, and then never reads that video's own description.
+// One at a time: two videos of a channel can be finished at the same moment.
+let last = Promise.resolve();
+const prepareShow = (show, channel) => { last = last.catch(() => {}).then(() => makeShow(show, channel)); return last; };
+async function makeShow(show, channel) {
   const dir = full(show);
   makeFolder(dir);
   const nfo = path.join(dir, 'tvshow.nfo');
@@ -113,7 +117,6 @@ async function prepareShow(show, channel) {
   <plot>${xml(channel.about || `${channel.name}'s streams on Twitch.`)}</plot>
   <studio>Twitch</studio>
   <uniqueid type="twitch" default="true">${xml(channel.id || channel.login)}</uniqueid>
-  <lockdata>true</lockdata>
 </tvshow>
 `);
   }
@@ -169,7 +172,7 @@ ${games.map((g) => `  <genre>${xml(g)}</genre>\n`).join('')}  <studio>Twitch</st
 `);
   if (v.kind === 'clip') {
     const season = path.join(path.dirname(base), 'season.nfo');
-    if (!fs.existsSync(season)) write(season, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<season>\n  <title>Clips</title>\n  <seasonnumber>0</seasonnumber>\n  <lockdata>true</lockdata>\n</season>\n');
+    if (!fs.existsSync(season)) write(season, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<season>\n  <title>Clips</title>\n  <seasonnumber>0</seasonnumber>\n</season>\n');
   }
   // Twitch's picture of it; else a moment from the video itself.
   if (!(await picture(v.thumb, `${base}-thumb.jpg`)) && !fs.existsSync(`${base}-thumb.jpg`) && !rel.endsWith('.m4a')) {

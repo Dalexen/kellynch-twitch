@@ -79,6 +79,7 @@ async function main() {
     const poster = t.probe('Builder/poster.jpg').streams[0];
     assert.deepEqual([poster.width, poster.height], [1000, 1500]);
     assert.match(t.read('Builder/tvshow.nfo'), /Builds &lt;things&gt; &amp; more/);
+    assert.ok(!t.files().some((f) => /(tvshow|season)\.nfo$/.test(f) && t.read(f).includes('lockdata')), 'a locked show would leave later videos bare');
     assert.match(s['cNiceClip-abc_1'].file, /^Builder\/Season 00\/Builder - S00E001 - What a jump\.mp4$/);
     assert.ok(!t.files().some((f) => /\.(name|icon)$/.test(f)));
     const args = fake.downloads.find((d) => d.id === '10000012').args;
@@ -400,7 +401,7 @@ async function inJellyfin(fake, image) {
       await t.submit('/settings', '/settings/jellyfin', { url: `${jellyfin}/web/#/home`, key: undefined, how: 'quick' });
       const code = /class="kt-digits">(\d{6})</.exec((await t.request('/settings')).html)[1];
       await call('POST', `/QuickConnect/Authorize?code=${code}`);
-      await t.until('the connection', async () => /Connected to .*10\./.test(text((await t.request('/settings')).html)), 20);
+      await t.until('the connection', async () => /Connected to \S+ \(\d+\.\d+/.test(text((await t.request('/settings')).html)), 20);
       // …a new video shows by itself…
       await t.submit('/v/10000012', '/v/10000012');
       await done('v10000012');

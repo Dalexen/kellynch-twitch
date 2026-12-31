@@ -550,8 +550,9 @@ function tidy() {
   for (const c of Object.values(store.load().channels)) {
     const o = optionsOf(c);
     if (o.keep === 'all') continue;
-    const saved = all().filter((v) => v.login === c.login && v.status === 'done' && !v.byHand && v.kind !== 'clip' && !jobs.has(v.key));
+    const saved = all().filter((v) => v.login === c.login && v.status === 'done' && !v.byHand && v.kind !== 'clip');
     for (const v of rules.chooseExpired(o, saved)) {
+      if (jobs.has(v.key)) continue;                    // busy: next time
       remove(v.key);
       store.event(`Deleted ${label(v)} (${o.keep === 'newest' ? `only the newest ${o.keepCount} are kept` : `kept for ${o.keepDays} days`})`);
     }

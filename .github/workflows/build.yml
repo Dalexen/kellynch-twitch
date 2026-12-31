@@ -25,8 +25,10 @@ jobs:
             half: 1
           - part: app 2
             half: 2
-          - part: jellyfin
+          - part: jellyfin 10
             image: jellyfin/jellyfin:10.11.10
+          - part: jellyfin 12
+            image: jellyfin/jellyfin:12.4.0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
