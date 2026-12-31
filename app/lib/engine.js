@@ -197,7 +197,7 @@ async function record(key) {
       job.bytes = before + size(file);
       // Joining the parts at the end needs as much room again.
       if (freeSpace() < job.bytes + 2 * GB) { change(key, { ended: true, note: 'Stopped early: the disk was nearly full' }); job.stop(); }
-    }, 5000);
+    }, 3000);
     await new Promise((r) => { child.on('error', (e) => { tail += e.message; r(); }); child.on('close', r); });
     clearInterval(meter);
     came = size(file) >= 1000;
@@ -210,9 +210,12 @@ async function record(key) {
   }
   // Ended by someone: save it. Ended by itself: look again right away, in case it was only the connection
   // (or at the next regular look, if nothing came in).
-  if (get(key) && get(key).ended) finishRecording(key);
+  const after = get(key);
+  if (!after || after.status !== 'running') cleanWork(key);           // cancelled
+  else if (after.ended) finishRecording(key);
   else if (!stopping && came) setTimeout(() => tick(), Math.min(5000, tickMs()));
 }
+const cleanWork = (key) => fs.rmSync(workDir(key), { recursive: true, force: true });
 const size = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
 
 // Stop a recording and save what there is.
@@ -230,8 +233,8 @@ async function duration(file) {
 
 // The stream is over: join the parts and put the video in place.
 async function finishRecording(key) {
-  if (jobs.has(key)) return;
   const v = get(key);
+  if (jobs.has(key) || !v || v.status !== 'running') return;
   const job = { kind: 'save', text: 'Saving the recording', percent: null, startedAt: Date.now(), stop: () => {} };
   jobs.set(key, job);
   const dir = workDir(key);
@@ -251,7 +254,7 @@ async function finishRecording(key) {
     const o = c && !v.byHand ? optionsOf(c) : null;
     if (o && o.minMinutes && sum < o.minMinutes * 60) {
       change(key, { status: 'skipped', by: 'length', error: `Shorter than ${o.minMinutes} minutes`, better: '' });
-      fs.rmSync(dir, { recursive: true, force: true });
+      cleanWork(key);
       return;
     }
     const chapters = v.chapters ? (v.changes || []).map((g) => ({ from: second(g.at), game: g.game })).filter((g) => g.from !== null) : [];
@@ -260,8 +263,9 @@ async function finishRecording(key) {
     await join(dir, parts, out, v, chapters);
     const messages = v.chat === 'subtitles' ? chat.readFile(path.join(dir, 'chat.jsonl')).map((m) => ({ ...m, at: second(m.at) })).filter((m) => m.at !== null) : [];
     const games = [...new Set((v.changes || []).map((g) => g.game))];
+    if (get(key).status !== 'running') { cleanWork(key); return; }              // deleted meanwhile
     await place(key, out, { seconds: sum, games, messages, source: 'live' });
-    fs.rmSync(dir, { recursive: true, force: true });
+    cleanWork(key);
   } catch (e) {
     // The parts stay in the working folder: Try again joins them once more.
     change(key, { status: 'failed', error: e.message === 'Nothing was recorded' ? e.message : `The recording couldn\u2019t be saved: ${e.message}` });
@@ -337,7 +341,7 @@ async function scan(login) {
     if (!isNew) { past.push(v); continue; }
     // A new stream: wait-and-download, or one that recording missed.
     if (o.live !== 'off' && !known(v)) wanted.push(v);
-    if (rec && o.live !== 'off') store.update((s) => { delete s.videos[rec.key]; });     // the past stream takes the failed recording's place
+    if (rec && o.live !== 'off') { store.update((s) => { delete s.videos[rec.key]; }); cleanWork(rec.key); }     // the past stream takes the failed recording's place
   }
   // (With "only the newest 20", older ones would be deleted again right away.)
   // "The latest 5" means five that can be had and that the options want.
@@ -494,7 +498,7 @@ async function download(key) {
     // Stopped by a restart: it starts again; what was downloaded is used.
     if (after && after.status === 'running') change(key, { status: 'queued' });
     if (after && after.better === 'running') change(key, { better: 'queued' });
-    if (!stopping && (!after || after.status !== 'queued') && !(after && after.better === 'queued')) fs.rmSync(dir, { recursive: true, force: true });
+    if (!stopping && (!after || after.status !== 'queued') && !(after && after.better === 'queued')) cleanWork(key);
     jobs.delete(key);
     if (!stopping) setTimeout(pump, 200);
   }
@@ -532,11 +536,9 @@ function remove(key) {
   const v = get(key);
   if (!v) return;
   const job = jobs.get(key);
-  change(key, { status: 'removed', better: '', ended: true, parts: undefined });
-  if (job && job.stop) job.stop();
+  change(key, { status: 'removed', better: '', parts: undefined, file: undefined, bytes: 0 });
+  if (job && job.stop) job.stop(); else cleanWork(key);              // a running job cleans up when it has stopped
   if (v.file) jf.removeFiles(v.file);
-  change(key, { file: undefined, bytes: 0 });
-  setTimeout(() => { if (!jobs.has(key)) fs.rmSync(workDir(key), { recursive: true, force: true }); }, job ? 8000 : 0).unref();
   jf.refresh();
 }
 
@@ -586,6 +588,9 @@ function start() {
       if (v.better === 'running') v.better = 'queued';
     }
   });
+  // Unfinished files that belong to nothing any more.
+  const mine = new Set(all().filter((v) => ['running', 'queued', 'failed'].includes(v.status) || v.better === 'queued').map((v) => path.basename(workDir(v.key))));
+  try { for (const d of fs.readdirSync(WORK)) if (/^[svc][\w-]+$/.test(d) && !mine.has(d)) fs.rmSync(path.join(WORK, d), { recursive: true, force: true }); } catch { /* nothing yet */ }
   const loop = () => { tick().finally(() => { if (!stopping) setTimeout(loop, tickMs()); }); };
   loop();
   setInterval(tidy, 3600e3).unref();

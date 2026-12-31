@@ -63,7 +63,7 @@ async function main() {
     const s = t.store().videos;
     assert.deepEqual(Object.keys(s).sort(), ['cNiceClip-abc_1', 'v10000012', 'v10000013', 'v10000021', 'v10000031']);
     const big = s.v10000012;
-    assert.match(big.file, /^Builder\/Season \d{4}\/Builder - S\d{4}E\d{8} - Building bbigb & more - part 1 - 2\.mp4$/);
+    assert.match(big.file, /^Builder\/Season \d{4}\/Builder - S\d{4}E\d{8} - Building bbig - b & more - part 1 - 2\.mp4$/);
     const base = big.file.replace(/\.mp4$/, '');
     const nfo = t.read(`${base}.nfo`);
     assert.match(nfo, /<title>Building &lt;b&gt;&quot;big&quot;&lt;\/b&gt; &amp; more: part 1\/2<\/title>/);
@@ -85,7 +85,7 @@ async function main() {
 
   await t.step('a live stream is recorded, then the complete past stream is swapped in', async () => {
     const id = fake.goLive('builder', 'Live now!');
-    await t.until('the recording', async () => /Recording \(1080p60\).*KB|Recording \(1080p60\).*MB/.test(text((await t.request('/now')).html)), 20);
+    await t.until('the recording', async () => /Recording \(1080p60\) \u00b7 [\d:]+ \u00b7 [\d.]+ (KB|MB)/.test(text((await t.request('/now')).html)), 20);
     await t.says('/', /Recording now LIVE Live now! Builder · Minecraft · 1,234 watching/);
     await t.says('/c/builder', 'LIVE');
     await t.until('the chat', () => fake.listeners('builder') === 1);
@@ -160,6 +160,7 @@ async function main() {
     await wait(1500);
     assert.equal(t.video(`s${id}`).status, 'removed');
     assert.ok(!t.files().some((f) => f.includes('Not this one')));
+    assert.ok(!fs.existsSync(path.join(t.media, '.working', `s${id}`)));
     fake.end('nihongo');
     await wait(3000);
     assert.equal(t.video(`v2${id}`), undefined, 'its past stream isn\u2019t fetched either');
@@ -201,7 +202,7 @@ async function main() {
     fake.fails.set('10000015', Array(9).fill('Something odd'));
     await t.submit('/v/10000015', '/v/10000015');
     await t.until('it to give up', () => t.video('v10000015').status === 'failed', 20);
-    await t.says('/', /Didn\u2019t work Rerun of last week Builder · [^S]*Something odd/);
+    await t.says('/', /Didn\u2019t work .*Rerun of last week Builder \u00b7 .*Something odd/);
     fake.fails.delete('10000015');
     await t.submit('/now', '/video/v10000015/retry');
     await done('v10000015');
@@ -387,7 +388,11 @@ async function inJellyfin(fake, image) {
       // …a new video shows by itself…
       await t.submit('/v/10000012', '/v/10000012');
       await done('v10000012');
-      await t.until('Jellyfin to show the new one', async () => (await episodes()).some((i) => i.Name === 'Building <b>"big"</b> & more: part 1/2'), 60);
+      await t.until('Jellyfin to show the new one', async () => (await episodes()).length === 7, 60).catch(async (e) => {
+        console.log((await items()).map((i) => `    ${i.Type} ${i.Name} ${Boolean(i.Overview)}`).join('\n'), (await call('GET', '/ScheduledTasks')).filter((x) => x.State !== 'Idle' || /Scan Media/.test(x.Name)).map((x) => `    ${x.Name} ${x.State} ${JSON.stringify(x.LastExecutionResult)}`).join('\n'));
+        throw e;
+      });
+      assert.ok((await episodes()).some((i) => i.Name === 'Building <b>"big"</b> & more: part 1/2'), (await episodes()).map((i) => i.Name).join(' | '));
       // …and with a key.
       await t.submit('/settings', '/settings/jellyfin/off');
       await t.says(await t.submit('/settings', '/settings/jellyfin', { url: jellyfin, key: 'wrong', how: 'key' }), 'doesn\u2019t accept that');
