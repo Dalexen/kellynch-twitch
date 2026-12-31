@@ -151,6 +151,8 @@ function create(engine) {
     }
     const l = list(id);
     if (!l) return;
+    // Something on archive.org without a date: when it was put up.
+    for (const v of open().filter((x) => !x.day && x.site === 'archive')) change(v.key, v.published ? { day: localDay(v.published), guessed: true } : { status: 'skipped', by: 'archive', error: 'No date to be found: write it in yourself' });
 
     // Twitch still has the newest streams: those have an exact time (and game).
     const past = open().some((v) => v.day) ? await twitch.videos(l.login, 'ARCHIVE').catch(() => []) : [];

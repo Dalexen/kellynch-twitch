@@ -57,7 +57,8 @@ function start(port) {
       ddddddddd07: { error: 'Private video. Sign in if you\u2019ve been granted access to this video' },
     },
     items: { 'twitch-builder-item': { metadata: { title: 'Twitch builder', date: '2019-08-17', publicdate: '2019-08-18 07:28:10', uploader: 'someone@example.com' }, files: [
-      { name: 'twitch_builder_2019-08-17 19-51-46_720p_Backseat Drivers_Driving Mad!.mp4', source: 'original', length: '5.01', size: '1000000' }, { name: 'x.jpg', source: 'original' }, { name: 'small.mp4', source: 'derivative', length: '5' }] } },
+      { name: 'twitch_builder_2019-08-17 19-51-46_720p_Backseat Drivers_Driving Mad!.mp4', source: 'original', length: '5.01', size: '1000000' }, { name: 'x.jpg', source: 'original' }, { name: 'small.mp4', source: 'derivative', length: '5' }] },
+      'an-old-film': { metadata: { title: 'An old film', date: '1922', publicdate: '2018-03-04 07:28:10' }, files: [{ name: 'film.mp4', source: 'original', length: '5', size: '1000000' }] } },
   };
   const everyone = () => [...Object.values(tube.lists).flatMap((l) => (l ? l.entries : [])), ...Object.entries(tube.videos).map(([id, v]) => ({ id, title: v.title, duration: v.seconds }))];
   function ask(args) {

@@ -61,7 +61,14 @@ async function main() {
       assert.ok(Number(p.format.duration) > 8);
     }),
   ]);
-  await t.step('YouTube and archive.org list what they have', async () => {
+  await Promise.all([t.step('a video from archive.org, filed with a creator', async () => {
+    await t.submit('/archives', '/archives', { links: 'https://archive.org/details/Cops1922', channel: 'nasa', start: 'now', quality: '480p30' });
+    const mine = () => Object.values(t.store().videos).find((v) => v.kind === 'archive');
+    await t.until('it to be saved', () => mine() && ['done', 'failed', 'skipped'].includes(mine().status), 200);
+    assert.equal(mine().status, 'done', mine().error);
+    console.log(`    ${mine().file}: ${t.probe(mine().file).format.duration} s`);
+    assert.ok(t.files().includes(mine().file.replace('.mp4', '.nfo')));
+  }), t.step('YouTube and archive.org list what they have', async () => {
     const folder = path.join(t.data, 'tools');
     const bin = path.join(folder, fs.readdirSync(folder).sort().pop(), 'bin');
     const code = `const s = require('./app/lib/sources'); const tools = require('./app/lib/tools');
@@ -75,7 +82,7 @@ async function main() {
     // YouTube often doesn't talk to test computers; that isn't the app's fault.
     console.log(`    YouTube: ${JSON.stringify(playlist)}\n    a video in YouTube: ${JSON.stringify(video)}\n    archive.org: ${item.map((v) => `${v.original} ${v.seconds} s in ${v.known.day}`).join(', ')}`);
     assert.ok(item.length && item.every((v) => /^https:\/\/archive\.org\/download\//.test(v.file)));
-  });
+  })]);
   t.finish();
 }
 main().catch((e) => { console.error(e); t.failures += 1; t.finish(); });

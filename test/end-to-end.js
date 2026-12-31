@@ -470,7 +470,10 @@ async function inArchives(fake) {
   await t.step('archives: a restart in the middle, and removing a list', async () => {
     fake.tube.lists['https://www.youtube.com/playlist?list=PLarchive0002'] = { title: 'More', entries: [{ id: 'eeeeeeeee01', title: '2021-01-05 New Year', duration: 6 }, { id: 'eeeeeeeee02', title: '2021-01-06 Not this one', duration: 6 }] };
     fake.slow.add('eeeeeeeee01').add('eeeeeeeee02');
-    const other = await makeList(['https://www.youtube.com/playlist?list=PLarchive0002'], { start: 'now' });
+    const other = await makeList(['https://www.youtube.com/playlist?list=PLarchive0002', 'https://archive.org/details/an-old-film'], { start: 'now' });
+    const film = () => archived().find((v) => v.title === 'An old film');
+    assert.deepEqual([film().day, film().guessed], ['2018-03-04', true], 'without a date: when it was put up');
+    await t.says(`/archives/${other}`, 'when it was put up');
     await t.until('it to run', () => t.video('yeeeeeeeee01').status === 'running');
     await t.stopApp();
     await t.startApp();
