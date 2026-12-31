@@ -1,0 +1,70 @@
+# Tests every change; the parts run side by side. A tag such as v1.0.0 also
+# makes a release, which is what servers install.
+name: Test
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: app
+            image: ""
+          - part: jellyfin
+            image: jellyfin/jellyfin:10.11.10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Get what the test needs
+        run: |
+          [ -z "$IMAGE" ] || docker pull -q "$IMAGE" & pull=$!
+          (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-dejavu-core) >/dev/null
+          wait $pull
+        env:
+          IMAGE: ${{ matrix.image }}
+      - name: Small parts
+        if: matrix.part == 'app'
+        run: node --test test/unit.js
+      - name: Whole app
+        run: node test/end-to-end.js
+        env:
+          JELLYFIN_IMAGE: ${{ matrix.image }}
+
+  # A short try with the real Twitch, in the container servers use. Releases don't wait for it.
+  real:
+    name: real Twitch
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD:/src:ro" -w /src node:22-alpine sh -c "apk add --no-cache ffmpeg python3 font-dejavu >/dev/null && node test/real-twitch.js"
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --title "$TAG" --notes-file "notes/$TAG.md"

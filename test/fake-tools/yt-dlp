@@ -1,0 +1,22 @@
+#!/usr/bin/env node
+'use strict';
+// A pretend yt-dlp for the tests: "downloads" a test picture as long as the video on the pretend Twitch.
+const { execFileSync } = require('child_process');
+const args = process.argv.slice(2);
+if (args.includes('--version')) { console.log('2026.01.01'); process.exit(0); }
+const after = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : '');
+const url = args[args.length - 1];
+(async () => {
+  const id = url.split('/').pop();
+  const v = await fetch(`${process.env.FAKE_URL}/download/${id}?args=${encodeURIComponent(JSON.stringify(args))}`).then((r) => r.json());
+  if (v.error) { console.error(`ERROR: [twitch:vod] ${id}: ${v.error}`); process.exit(1); }
+  const part = /^\*(\d+)-(\d+)$/.exec(after('--download-sections'));
+  const seconds = part ? Number(part[2]) - Number(part[1]) : v.seconds;
+  for (let i = 0; i <= 5; i++) { console.log(`KT ${i * 200000} NA ${1e6} 900000.5 ${5 - i}`); await new Promise((r) => setTimeout(r, v.slow ? 700 : 30)); }
+  const height = Number((/res:(\d+)/.exec(after('-S')) || [])[1] || 1080);
+  const sound = args.includes('-x');
+  const file = after('-o').replace('%(ext)s', sound ? 'm4a' : 'mp4');
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...(sound ? [] : ['-f', 'lavfi', '-i', `testsrc2=s=${(height / 9) * 16 - ((height / 9) * 16) % 2}x${height}:r=10:d=${seconds}`]), '-f', 'lavfi', '-i', `sine=f=300:d=${seconds}`,
+    ...(sound ? [] : ['-c:v', 'libx264', '-preset', 'ultrafast']), '-c:a', 'aac', '-metadata', `comment=${id}`, file]);
+  console.log('[VideoRemuxer] Remuxing');
+})();

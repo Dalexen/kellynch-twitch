@@ -1,0 +1,27 @@
+#!/usr/bin/env node
+'use strict';
+// A pretend streamlink for the tests: "records" a test picture while the pretend Twitch says the channel is live.
+const { spawn } = require('child_process');
+const args = process.argv.slice(2);
+if (args.includes('--version')) { console.log('streamlink 0.0.1'); process.exit(0); }
+const url = args.find((a) => a.startsWith('https://'));
+const login = url.split('/').pop();
+const state = () => fetch(`${process.env.FAKE_URL}/state/${login}`).then((r) => r.json());
+(async () => {
+  const s = await state();
+  if (args.includes('--json')) {
+    if (!s.live) { console.log(JSON.stringify({ error: `No playable streams found on this URL: ${url}` })); process.exit(1); }
+    console.log(JSON.stringify({ streams: { audio_only: {}, '160p': {}, '720p60': {}, '1080p60': {}, worst: {}, best: {} } }));
+    return;
+  }
+  const quality = args[args.length - 1];
+  const file = args[args.indexOf('--output') + 1];
+  if (!/^\d+p(60)?$|^audio_only$/.test(quality)) { console.log(`error: no quality ${quality}`); process.exit(1); }
+  const child = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-re', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=15', '-re', '-f', 'lavfi', '-i', 'sine=f=300', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-c:a', 'aac', '-f', 'mpegts', '-flush_packets', '1', file], { stdio: ['ignore', 'inherit', 'inherit'] });
+  const end = () => child.kill('SIGINT');
+  process.on('SIGINT', end);
+  process.on('SIGTERM', end);
+  const started = s.breaks;
+  const timer = setInterval(async () => { const n = await state().catch(() => ({ live: false })); if (!n.live || n.breaks !== started) end(); }, 200);
+  child.on('close', () => { clearInterval(timer); console.log('[cli][info] Stream ended'); process.exit(0); });
+})();

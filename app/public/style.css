@@ -1,0 +1,56 @@
+/* ===========================================================================
+   style.css — Twitch Downloader's own additions (codename Kellynch) to the
+   shared Classic Live theme (classic.css). Names start with "kt-".
+   =========================================================================== */
+.kt-inline { display: inline; }
+.kt-links { font: 13px/1.45 Consolas, Menlo, monospace !important; min-height: 44px !important; }
+.kt-table td { vertical-align: middle; }
+.kt-name { width: 100%; }
+.nowrap { white-space: nowrap; }
+.num { text-align: right; }
+.kt-live { display: inline-block; background: #d3302f; color: #fff; font-size: 10px; font-weight: bold; line-height: 15px; padding: 0 5px; border-radius: 3px; vertical-align: 1px; }
+.kt-bar { height: 7px; background: #e3ebf5; border-radius: 4px; overflow: hidden; margin: 5px 0 3px; max-width: 560px; }
+.kt-bar i { display: block; height: 100%; background: linear-gradient(90deg, #b48df5, #6a35b8); transition: width .6s; }
+.kt-bar.live i { background: repeating-linear-gradient(110deg, #e2574a 0 14px, #ef8177 14px 28px); background-size: 200% 100%; animation: kt-run 3s linear infinite; }
+@keyframes kt-run { from { background-position: 0 0; } to { background-position: -59.6px 0; } }
+@media (prefers-reduced-motion: reduce) { .kt-bar.live i { animation: none; } }
+.kt-ok { color: var(--cl-ok); }
+.kt-bad { color: var(--cl-bad); }
+.kt-face { display: block; width: 36px; height: 36px; border-radius: 4px; background: #dfe8f3; object-fit: cover; }
+.kt-facecell { width: 48px; }
+.kt-thumb { display: block; width: 112px; height: 63px; border-radius: 3px; background: #dfe8f3; object-fit: cover; }
+.kt-thumbcell { width: 124px; }
+.kt-head { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.kt-head h1 { margin-bottom: 2px; }
+.kt-head .kt-face { width: 64px; height: 64px; }
+.kt-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.kt-player + .kt-actions { margin: 10px 0; }
+.kt-row { display: flex; gap: 12px; margin: 0 0 10px; align-items: baseline; }
+.kt-label { flex: 0 0 160px; text-align: right; color: #34495e; }
+.kt-value { flex: 1; min-width: 0; }
+.kt-value .cl-input { max-width: 420px; }
+.kt-value select.cl-input { width: auto; max-width: 100%; }
+.kt-value > .cl-small { margin-top: 3px; }
+.kt-value .kt-num { width: 74px; }
+.kt-value .kt-date { width: 140px; }
+.kt-value .kt-time { width: 90px; }
+.kt-check { display: inline-flex; gap: 6px; align-items: center; }
+.kt-check input { margin: 0; }
+details > summary { cursor: pointer; }
+.kt-one { display: flex; gap: 16px; flex-wrap: wrap; }
+.kt-one > div { flex: 1 1 280px; }
+.kt-big { width: 320px; max-width: 100%; border-radius: 4px; align-self: flex-start; }
+.kt-player { display: block; width: 100%; max-width: 960px; max-height: 70vh; background: #000; }
+audio.kt-player { background: none; }
+.kt-tabs a { display: inline-block; padding: 1px 9px; border-radius: 9px; }
+.kt-tabs a.on { background: var(--cl-sel-2); color: var(--cl-text); }
+.kt-digits { font: bold 30px/1.2 Consolas, Menlo, monospace; letter-spacing: 6px; margin: 4px 0 8px; }
+@media (max-width: 640px) {
+  .kt-row { display: block; }
+  .kt-label { display: block; text-align: left; margin-bottom: 3px; font-weight: 600; }
+  .kt-table tr { display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--cl-line-soft); }
+  .kt-table td { border: 0; padding: 0 6px; width: auto; }
+  .kt-table .kt-name { flex: 1 1 200px; }
+  .kt-table .nowrap { white-space: normal; }
+  .kt-actions { margin-left: 0; }
+}
