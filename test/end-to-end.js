@@ -467,13 +467,12 @@ async function inArchives(fake) {
 
   await t.step('archives: a restart in the middle, and removing a list', async () => {
     fake.tube.lists['https://www.youtube.com/playlist?list=PLarchive0002'] = { title: 'More', entries: [{ id: 'eeeeeeeee01', title: '2021-01-05 New Year', duration: 6 }, { id: 'eeeeeeeee02', title: '2021-01-06 Not this one', duration: 6 }] };
-    fake.slow.add('eeeeeeeee01');
+    fake.slow.add('eeeeeeeee01').add('eeeeeeeee02');
     const other = await makeList(['https://www.youtube.com/playlist?list=PLarchive0002'], { start: 'now' });
     await t.until('it to run', () => t.video('yeeeeeeeee01').status === 'running');
     await t.stopApp();
     await t.startApp();
     await done('yeeeeeeeee01');
-    fake.slow.add('eeeeeeeee02');
     await t.until('the next', () => t.video('yeeeeeeeee02').status === 'running');
     await t.submit(`/archives/${other}`, `/archives/${other}/remove`);
     await wait(1500);

@@ -11,6 +11,10 @@ ones from now on.
   recording's place (unless Twitch muted parts of it).
 - **Past streams**: the latest few, everything since a date, or everything
   still on Twitch. Also highlights, uploaded videos and the most watched clips.
+- **Archives**: older streams that others kept on YouTube or archive.org, by
+  video, playlist or channel. The app finds out when each one was streamed and
+  files it with the creator's other streams, in the order they happened. They
+  come one at a time, with rests, and wait when YouTube asks for a pause.
 - **Single videos and clips** by their link, whole or from one moment to another.
 - **For each channel**: quality (best to 160p, or sound only), chat saved as
   subtitles, a chapter for each game, only or never some titles and games,
@@ -68,6 +72,8 @@ Twitch/
 | `app/lib/twitch.js` | asks Twitch what there is |
 | `app/lib/rules.js` | a channel's options and what they choose |
 | `app/lib/tools.js` | installs and updates streamlink and yt-dlp |
+| `app/lib/archives.js` | lists of archived streams, and downloading them calmly |
+| `app/lib/sources.js` | reads links, titles and dates on YouTube and archive.org |
 | `app/lib/chat.js` | chat, live and past, to subtitles |
 | `app/lib/jellyfin.js` | names, descriptions, pictures; telling Jellyfin |
 | `app/lib/signin.js` | signing in with Accounts, WebMail or a password |

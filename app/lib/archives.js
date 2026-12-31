@@ -34,6 +34,8 @@ const FINAL = new Set(['A private video', 'Only for the channel\u2019s members',
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms).unref(); });
 const localDay = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const atTime = (day, time) => { const [y, m, d] = day.split('-').map(Number); const [h, min, s] = `${time}:0:0`.split(':').map(Number); return new Date(y, m - 1, d, h, min, s || 0).toISOString(); };
+// Do two titles say the same? (Archives leave things out, or add some.)
+const alike = (a, b) => { const [x, y] = [a, b].map((t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')); return Number(Boolean(x && y) && (x.includes(y) || y.includes(x))); };
 const gone = (v) => ['removed', 'skipped', 'failed'].includes(v.status);
 
 function create(engine) {
@@ -51,7 +53,8 @@ function create(engine) {
   function pause() {
     const wait = Math.min(LONGEST_PAUSE, youtube().wait || FIRST_PAUSE);
     store.update((s) => { s.youtube = { until: Date.now() + wait, wait: wait * 2 }; });
-    store.event(`YouTube asked for a pause. Going on in ${Math.max(1, Math.round(wait / 60e3))} minutes`);
+    const minutes = Math.max(1, Math.round(wait / 60e3));
+    store.event(`YouTube asked for a pause. Going on in ${minutes} minute${minutes === 1 ? '' : 's'}`);
     setTimeout(work, wait + 100).unref();
   }
   const fine = () => { if (youtube().wait) store.update((s) => { s.youtube = { until: 0, wait: 0 }; }); };
@@ -152,7 +155,7 @@ function create(engine) {
     // Twitch still has the newest streams: those have an exact time (and game).
     const past = open().some((v) => v.day) ? await twitch.videos(l.login, 'ARCHIVE').catch(() => []) : [];
     for (const v of open().filter((x) => x.day)) {
-      const near = past.filter((t) => localDay(t.at) === v.day && !t.running && Math.abs(t.seconds - v.seconds) < 120 + v.seconds * 0.1).sort((a, b) => Math.abs(a.seconds - v.seconds) - Math.abs(b.seconds - v.seconds))[0];
+      const near = past.filter((t) => localDay(t.at) === v.day && !t.running && Math.abs(t.seconds - v.seconds) < 120 + v.seconds * 0.1).sort((a, b) => alike(b.title, v.title) - alike(a.title, v.title) || Math.abs(a.seconds - v.seconds) - Math.abs(b.seconds - v.seconds))[0];
       if (!near) continue;
       past.splice(past.indexOf(near), 1);
       const mine = all().find((x) => x.kind !== 'archive' && !gone(x) && (x.videoId === near.id || (near.streamId && x.streamId === near.streamId)));
