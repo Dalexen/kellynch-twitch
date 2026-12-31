@@ -9,6 +9,7 @@
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { execFileSync } = require('child_process');
 const { Tester, wait, text } = require('./browser');
 const { start } = require('./fake-twitch');
@@ -300,6 +301,15 @@ async function main() {
     assert.deepEqual(left.map((v) => v.key).sort(), ['cNiceClip-abc_1', 'cOtherClip-xyz2', `s${id}`, 'v10000011', 'v10000012', 'v10000015'].sort(), 'the newest, the one marked Keep, clips, and those added by hand');
     await t.says('/activity', 'only the newest 1 are kept');
   });
+
+  // For looking at the pages without running the app: SHOW_PAGES=1 prints them, packed.
+  if (process.env.SHOW_PAGES) {
+    fake.goLive('builder', 'Building a castle, live');
+    await wait(4000);
+    for (const p of ['/', '/now', '/new?channels=builder,nihongo', '/channels', '/c/builder', '/saved', '/video/v10000012', '/v/10000011', '/clip/NiceClip-abc_1', '/settings', '/activity']) console.log(`PAGE ${p} ${zlib.gzipSync((await t.request(p)).html).toString('base64')}`);
+    fake.end('builder', { gone: true });
+    await wait(3000);
+  }
 
   await t.step('settings: room on the disk, hours, and pausing', async () => {
     await t.submit('/settings', '/settings', { keepFree: '99999' });
