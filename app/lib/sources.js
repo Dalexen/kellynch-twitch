@@ -144,7 +144,7 @@ function reason(text) {
   if (/members.only|join this channel/i.test(text)) return 'Only for the channel\u2019s members';
   if (/unavailable|has been removed|no longer available|terminated|not exist|404/i.test(text)) return 'Not there any more';
   const line = text.split('\n').find((l) => /^ERROR/.test(l)) || text.split('\n')[0];
-  return line.replace(/^ERROR:\s*/i, '').replace(/\[[\w:+]+\]\s*\S+:\s*/, '').slice(0, 200);
+  return line.replace(/^ERROR:\s*/i, '').replace(/\[[\w:+]+\]\s*\S+:\s*/, '').slice(0, 200) || 'It stopped';
 }
 
 const youtube = (e, from) => ({ key: `y${e.id}`, site: 'youtube', url: `https://www.youtube.com/watch?v=${e.id}`, original: e.title || '', seconds: Math.round(e.duration || 0), thumb: `https://i.ytimg.com/vi/${e.id}/maxresdefault.jpg`, from });

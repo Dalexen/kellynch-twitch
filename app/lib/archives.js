@@ -231,7 +231,7 @@ function create(engine) {
         ...(v.site === 'youtube' ? ['--sleep-requests', '1'] : []), ...(s.speedLimit ? ['--limit-rate', `${s.speedLimit}M`] : []),
         '-o', path.join(dir, 'video.%(ext)s'), v.download];
       const { code, tail, file } = await engine.fetchVideo(job, dir, args, v.seconds);
-      if (job.stopped) return;
+      if (job.stopped || engine.stopping()) return;                              // goes on after the restart
       if (code !== 0) { const text = sources.reason(tail); throw Object.assign(new Error(text), { pause: sources.wantsPause(tail), final: FINAL.has(text) }); }
       if (v.site === 'youtube') fine();
       let info = {};

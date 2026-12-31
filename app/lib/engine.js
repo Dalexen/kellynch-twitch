@@ -485,7 +485,7 @@ async function download(key) {
       ...(part ? ['--download-sections', `*${v.from || 0}-${v.to || now.seconds}`] : []),
       '-o', path.join(dir, 'video.%(ext)s'), url];
     const { code, tail, file } = await fetchVideo(job, dir, args, length);
-    if (job.stopped) return;
+    if (job.stopped || stopping) return;                                       // goes on after a restart
     if (code !== 0) { const e = explain(tail); throw Object.assign(new Error(e.text), { final: e.final }); }
     let messages = [];
     if (v.chat === 'subtitles' && v.kind !== 'clip') {

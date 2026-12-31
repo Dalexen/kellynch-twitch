@@ -346,6 +346,7 @@ async function main() {
     await t.until('it to run', async () => /Best moments[^%]*\d+%/.test(text((await t.request('/now')).html)));
     await t.stopApp();
     await t.startApp();
+    assert.ok(!t.video('v10000021').tries, 'a restart isn\u2019t a failure');
     await done('v10000021');
     await t.submit('/v/10000021', '/v/10000021');
     await t.until('it to run', () => t.video('v10000021').status === 'running');
@@ -473,6 +474,8 @@ async function inArchives(fake) {
     await t.until('it to run', () => t.video('yeeeeeeeee01').status === 'running');
     await t.stopApp();
     await t.startApp();
+    await wait(300);
+    assert.ok(!t.video('yeeeeeeeee01').tries, 'a restart isn\u2019t a failure');
     await done('yeeeeeeeee01');
     await t.until('the next', () => t.video('yeeeeeeeee02').status === 'running');
     await t.submit(`/archives/${other}`, `/archives/${other}/remove`);
