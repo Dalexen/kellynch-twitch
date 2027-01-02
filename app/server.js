@@ -333,6 +333,8 @@ const server = http.createServer(async (req, res) => {
     const p = url.pathname;
     if (!config.ALLOW_PUBLIC && !U.isPrivate(U.clientIp(req))) return U.send(res, 403, `${config.APP_NAME} only answers on your own network.`, { 'Content-Type': 'text/plain' });
     if (p === '/health') return U.json(res, { ok: true, app: 'twitch', version: version(), tools: Boolean(tools.state.bin), twitch: !engine.status.error });
+    // For another page at home that shows how far the archives are; off unless SHARE_PROGRESS is set.
+    if (p === '/progress' && config.SHARE_PROGRESS) return U.json(res, { archives: V.archiveProgress(facts({}, '')) });
     if (STATIC[p]) {
       const [file, type] = STATIC[p];
       return U.send(res, 200, fs.readFileSync(path.join(PUBLIC, file)), { 'Content-Type': type, 'Cache-Control': 'public, max-age=300' });

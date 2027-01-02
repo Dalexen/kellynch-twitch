@@ -26,11 +26,11 @@ services:
         # expands "$" variables in this command a second time, which would blank them.
         # Installed when the app has no version or an older one: a newer release
         # installed from the app's Updates page is kept.
-        if [ ! -s /app/VERSION ] || node -e 'const c=require("fs").readFileSync("/app/VERSION","utf8").trim().split(/[.-]/).map(Number),w=[1,1,1];for(let i=0;i<3;i++){if((c[i]||0)!==w[i])process.exit((c[i]||0)<w[i]?0:1)}process.exit(1)'; then
-          echo "Installing Twitch Downloader 1.1.1"
+        if [ ! -s /app/VERSION ] || node -e 'const c=require("fs").readFileSync("/app/VERSION","utf8").trim().split(/[.-]/).map(Number),w=[1,2,0];for(let i=0;i<3;i++){if((c[i]||0)!==w[i])process.exit((c[i]||0)<w[i]?0:1)}process.exit(1)'; then
+          echo "Installing Twitch Downloader 1.2.0"
           rm -rf /tmp/kt && mkdir -p /tmp/kt
-          wget -qO- "https://github.com/Dalexen/kellynch-twitch/archive/refs/tags/v1.1.1.tar.gz" | tar xz -C /tmp/kt
-          rm -rf /app/* && cp -r /tmp/kt/*/app/. /app/ && echo "1.1.1" > /app/VERSION
+          wget -qO- "https://github.com/Dalexen/kellynch-twitch/archive/refs/tags/v1.2.0.tar.gz" | tar xz -C /tmp/kt
+          rm -rf /app/* && cp -r /tmp/kt/*/app/. /app/ && echo "1.2.0" > /app/VERSION
         fi
         exec node server.js
     # Time to close the files of running recordings; they go on after a restart.
@@ -49,6 +49,8 @@ services:
       MEDIA_LABEL: Media/Twitch
       # User names that may change this app's settings, besides the administrators in Accounts (separated by commas).
       ADMINS: ""
+      # "true": http://<server>:8102/progress says how far the archives are, for another page at home. Needs no sign-in.
+      SHARE_PROGRESS: "false"
       # Sign in with WebMail accounts (e.g. http://192.168.1.20:8085); empty = this app's own admin password.
       WEBMAIL_URL: ""
       # The Accounts app's address (e.g. http://192.168.1.20:8094). Empty: found by itself on this server.

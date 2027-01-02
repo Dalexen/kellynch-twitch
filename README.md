@@ -25,6 +25,8 @@ ones from now on.
   and new videos appear by themselves.
 - **Settings**: downloads at once, speed limit, hours for past streams, and
   how much of the disk always stays free.
+- **Progress elsewhere**: with `SHARE_PROGRESS` set to `true`, `/progress` tells
+  another page on your network how far the archives are (JSON, no sign-in).
 - **Sign in with your home account** ([Accounts](https://github.com/Dalexen/gracechurch-accounts)
   or [WebMail](https://github.com/Dalexen/pemberley-webmail)), or the app's own
   admin password.

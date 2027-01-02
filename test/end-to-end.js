@@ -27,7 +27,7 @@ async function main() {
   await t.startApp();
 
   await t.step('without a sign-in there is nothing to see', async () => {
-    for (const p of ['/', '/now', '/channels', '/new?channels=builder', '/v/10000011', '/saved', '/settings', '/activity', '/updates', '/video/v1/file']) {
+    for (const p of ['/', '/now', '/channels', '/new?channels=builder', '/v/10000011', '/saved', '/settings', '/activity', '/updates', '/video/v1/file', '/progress']) {
       const r = await t.request(p);
       assert.match(r.path, /^\/(welcome|login)/, p);
     }
@@ -375,6 +375,11 @@ async function inArchives(fake) {
   const denver = (iso) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Denver', year: '2-digit', month: 'numeric', day: 'numeric' }).format(new Date(iso));
   fake.tube.lists['https://www.youtube.com/@BuilderVods/videos'].entries.unshift({ id: 'bbbbbbbbb08', title: `A normal day - Builder VOD ${denver(recent.at)}`, duration: 6 });
   let id = '';
+  // The progress for other pages: no cookies, and only when it's switched on.
+  const progress = async () => (await (await fetch(`${t.base}/progress`, { redirect: 'manual' })).json()).archives;
+  await t.stopApp();
+  t.env.SHARE_PROGRESS = 'true';
+  await t.startApp();
 
   await t.step('archives: what the form doesn\u2019t take', async () => {
     const r = await t.submit('/', '/add', { links: `${LINKS[0]} ${LINKS[2]}` });
@@ -407,6 +412,7 @@ async function inArchives(fake) {
     await wait(1500);
     assert.equal(fake.downloads.length, 0);
     await t.says('/', /Builder \u00b7 0 of 8 streams On hold/);
+    assert.deepEqual(await progress(), [{ name: 'Builder', saved: 0, streams: 8, state: 'On hold', now: null }]);
     await t.submit(`/archives/${id}`, '/video/yaaaaaaaaa02/edit', { title: 'The <second> day', day: '2020-08-21', time: '09:30' });
     assert.equal(t.video('yaaaaaaaaa02').startedAt, '2020-08-21T15:30:00.000Z');
     await t.says(`/archives/${id}`, 'The <second> day');
@@ -475,6 +481,10 @@ async function inArchives(fake) {
     assert.deepEqual([film().day, film().guessed], ['2018-03-04', true], 'without a date: when it was put up');
     await t.says(`/archives/${other}`, 'when it was put up');
     await t.until('it to run', () => t.video('yeeeeeeeee01').status === 'running');
+    const [first, second] = await progress();
+    assert.deepEqual([first.saved, first.state, first.now], [10, 'Finished', null]);
+    assert.deepEqual([second.streams, second.state, second.now.title, second.now.streamed], [3, 'Downloading', 'New Year', 'Jan 5, 2021']);
+    assert.ok(second.now.doing && second.now.percent >= 0 && second.now.percent <= 100);
     await t.stopApp();
     await t.startApp();
     await wait(300);

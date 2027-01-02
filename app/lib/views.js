@@ -128,24 +128,33 @@ ${recent.length ? `<div class="cl-box"><div class="cl-box-title">Saved lately <a
 // ---- Archives: streams that others kept ----
 const QUALITY_SIZES = (videos, guess) => Object.fromEntries(Object.entries(rules.QUALITIES).map(([k, q]) => [k, `${q.label}${videos.length ? ` (about ${fmtSize(videos.reduce((n, v) => n + guess({ ...v, quality: k }), 0))})` : ''}`]));
 const archiveCounts = (list) => ({ done: list.filter((v) => v.status === 'done').length, all: list.filter((v) => !['skipped', 'removed'].includes(v.status)).length });
+// What a list is doing, in words.
 function archiveState(l, { archives, status, inHours, jobs, videos }) {
-  if (l.state === 'reading') return archives.paused() ? `YouTube asked for a pause; reading the dates goes on at ${esc(fmtTime(archives.pausedUntil()))}` : l.looking ? `Asking YouTube when each stream was: ${l.looking[0]} of ${l.looking[1]}` : 'Reading the links\u2026';
+  if (l.state === 'reading') return archives.paused() ? `YouTube asked for a pause; reading the dates goes on at ${fmtTime(archives.pausedUntil())}` : l.looking ? `Asking YouTube when each stream was: ${l.looking[0]} of ${l.looking[1]}` : 'Reading the links\u2026';
   if (l.hold) return 'On hold';
   const open = videos.filter((v) => v.batch === l.id && v.kind === 'archive' && ['queued', 'running'].includes(v.status));
   if (!open.length) return 'Finished';
   if (open.some((v) => jobs.has(v.key))) return 'Downloading';
-  if (status.archiveSpace) return esc(status.archiveSpace);
+  if (status.archiveSpace) return status.archiveSpace;
   if (!inHours) return 'Waiting for the hours chosen on the Settings page';
-  if (archives.paused()) return `YouTube asked for a pause; going on at ${esc(fmtTime(archives.pausedUntil()))}`;
+  if (archives.paused()) return `YouTube asked for a pause; going on at ${fmtTime(archives.pausedUntil())}`;
   return archives.nextAt() > Date.now() ? 'A short rest, so YouTube doesn\u2019t mind' : 'Starting soon';
 }
+// The same for other programs (GET /progress).
+const archiveProgress = (d) => d.archives.lists().map((l) => {
+  const mine = d.videos.filter((v) => v.kind === 'archive' && v.batch === l.id);
+  const n = archiveCounts(mine);
+  const v = mine.find((x) => d.jobs.has(x.key));
+  const job = v && d.jobs.get(v.key);
+  return { name: l.name, saved: n.done, streams: n.all, state: archiveState(l, d), now: job ? { title: v.title, streamed: dated(v), doing: job.text, percent: Math.floor(job.percent || 0), bytesPerSecond: Math.round(job.speed || 0), secondsLeft: Math.round(job.eta || 0) } : null };
+});
 // On the first page: one line for each list that isn't finished.
 function archiveLines(d) {
   const open = d.archives.lists().filter((l) => l.state === 'reading' || d.videos.some((v) => v.kind === 'archive' && v.batch === l.id && ['queued', 'running'].includes(v.status)));
   if (!open.length) return '';
   return `<div class="cl-box"><div class="cl-box-title">Archives</div><table class="cl-table kt-table"><tbody>${open.map((l) => {
     const n = archiveCounts(d.videos.filter((v) => v.kind === 'archive' && v.batch === l.id));
-    return `<tr><td class="kt-name"><a href="/archives/${esc(l.id)}"><b>${esc(l.name)}</b></a> &middot; ${n.done} of ${plural(n.all, 'stream')}${bar(n.all ? (n.done / n.all) * 100 : 0)}<div class="cl-small cl-muted">${archiveState(l, d)}</div></td>
+    return `<tr><td class="kt-name"><a href="/archives/${esc(l.id)}"><b>${esc(l.name)}</b></a> &middot; ${n.done} of ${plural(n.all, 'stream')}${bar(n.all ? (n.done / n.all) * 100 : 0)}<div class="cl-small cl-muted">${esc(archiveState(l, d))}</div></td>
       <td class="nowrap">${l.state === 'ready' ? postButton(`/archives/${l.id}/${l.hold ? 'start' : 'hold'}`, d.csrf, l.hold ? 'Start' : 'Hold') : ''}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
@@ -157,7 +166,7 @@ function archivesPage(d) {
 ${lists.length ? `<table class="cl-table kt-table"><tbody>${lists.map((l) => {
     const n = archiveCounts(d.videos.filter((v) => v.kind === 'archive' && v.batch === l.id));
     return `<tr><td class="kt-facecell">${icon(d.channels[l.login])}</td><td class="kt-name"><a href="/archives/${esc(l.id)}"><b>${esc(l.name)}</b></a> &middot; ${n.done} of ${plural(n.all, 'stream')}
-      <div class="cl-small cl-muted">${plural(l.links.length, 'link')} &middot; added ${esc(ago(l.at))} by ${esc(l.by)} &middot; ${archiveState(l, d)}</div></td><td class="nowrap"><a class="cl-btn cl-btn-small" href="/archives/${esc(l.id)}">Open</a></td></tr>`;
+      <div class="cl-small cl-muted">${plural(l.links.length, 'link')} &middot; added ${esc(ago(l.at))} by ${esc(l.by)} &middot; ${esc(archiveState(l, d))}</div></td><td class="nowrap"><a class="cl-btn cl-btn-small" href="/archives/${esc(l.id)}">Open</a></td></tr>`;
   }).join('')}</tbody></table>` : '<div class="cl-box-body cl-muted">Twitch deletes streams after 7 to 60 days, but fans often keep them on YouTube or archive.org, and many creators put their own there. Bring them in here: they\u2019re filed with the creator\u2019s other streams, in the order they happened.</div>'}</div>
 <form method="post" action="/archives" class="cl-box" id="add">${hidden(d.csrf)}<div class="cl-box-title">Add archives</div><div class="cl-box-body">
   <label class="cl-field"><span>Links to YouTube videos, playlists or channels, or to archive.org, one per line:</span>
@@ -195,7 +204,7 @@ function archiveNowHtml(d) {
   const out = list.filter((v) => ['skipped', 'removed'].includes(v.status)).sort((a, b) => (order(a) < order(b) ? -1 : 1));
   const years = [...new Set(good.map((v) => order(v).slice(0, 4)))];
   const size = waiting.reduce((x, v) => x + d.guess(v), 0);
-  return `<div class="cl-box"><div class="cl-box-title">${archiveState(l, d)}</div><div class="cl-box-body">
+  return `<div class="cl-box"><div class="cl-box-title">${esc(archiveState(l, d))}</div><div class="cl-box-body">
   ${bar(n.all ? (n.done / n.all) * 100 : 0)}<p>${n.done} of ${plural(n.all, 'stream')} saved${waiting.length ? ` &middot; ${hours(waiting.reduce((x, v) => x + (v.seconds || 0), 0))} to go, about ${esc(fmtSize(size))}${status.free === null ? '' : ` (${esc(fmtSize(status.free))} free on the disk)`}` : ''}</p>
   ${mine && l.state === 'ready' ? `<p>${waiting.length ? postButton(`/archives/${l.id}/${l.hold ? 'start' : 'hold'}`, csrf, l.hold ? 'Start downloading' : 'Hold', { cls: l.hold ? 'cl-btn cl-btn-primary' : 'cl-btn' }) : ''} ${postButton(`/archives/${l.id}/again`, csrf, 'Look for new ones', { cls: 'cl-btn' })} ${postButton(`/archives/${l.id}/remove`, csrf, 'Remove this list', { cls: 'cl-btn', confirm: 'Remove this list? Streams that are saved already stay.' })}</p>` : ''}</div></div>
 ${years.map((y) => { const some = good.filter((v) => order(v).startsWith(y)); return `<div class="cl-box"><div class="cl-box-title">${/^20/.test(y) ? `Season ${esc(y)}` : 'Not dated yet'} <span class="cl-small cl-muted">&middot; ${plural(some.length, 'stream')}</span></div>${rows(some)}</div>`; }).join('')}
@@ -440,4 +449,4 @@ function signinPage(title, inner) {
 </div>`);
 }
 
-module.exports = { signinPage, homePage, nowHtml, archivesPage, archivePage, archiveNowHtml, newPage, channelsPage, channelPage, videoPage, savedPage, watchPage, settingsPage, activityPage, errorPage };
+module.exports = { signinPage, homePage, nowHtml, archivesPage, archivePage, archiveNowHtml, archiveProgress, newPage, channelsPage, channelPage, videoPage, savedPage, watchPage, settingsPage, activityPage, errorPage };

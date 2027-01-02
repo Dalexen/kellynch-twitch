@@ -19,6 +19,7 @@ module.exports = {
   GID: number('PGID'),                                     // …and group (Jellyfin's)
   ADMINS: env('ADMINS').toLowerCase().split(/[\s,]+/).filter(Boolean),   // people who may change the settings, besides Accounts' administrators
   ALLOW_PUBLIC: env('ALLOW_PUBLIC', 'false') === 'true',   // false: only home-network and VPN addresses may connect
+  SHARE_PROGRESS: env('SHARE_PROGRESS', 'false') === 'true',   // true: /progress says how far the archives are, without a sign-in
   WEBMAIL_URL: env('WEBMAIL_URL', ''),                     // sign in with WebMail accounts (if no Accounts)
   ACCOUNTS_URL: env('ACCOUNTS_URL', ''),                   // sign in with home accounts (checked before WEBMAIL_URL)
   // For the tests: a pretend Twitch and pretend download tools.
