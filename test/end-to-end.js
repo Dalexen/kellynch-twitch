@@ -20,6 +20,8 @@ const t = new Tester('test-output/end-to-end', 8102, {
   TWITCH_API: `http://127.0.0.1:${PORT}/gql`, TWITCH_CHAT: `ws://127.0.0.1:${PORT}/`, FAKE_URL: `http://127.0.0.1:${PORT}`, TOOLS_DIR: path.resolve('test/fake-tools'),
   ARCHIVE_ORG: `http://127.0.0.1:${PORT}`, ARCHIVE_REST_MS: '30', TICK_MS: '500', SCAN_MS: '2000', JELLYFIN_WAIT_MS: '500', TZ: 'America/Denver',
 });
+// Nothing is left over in the working folder: the app tidies up right after it says a video is saved.
+const tidy = () => t.until('the working folder to be empty', () => fs.readdirSync(path.join(t.media, '.working')).join() === '.ignore', 10);
 const done = (key, seconds = 30) => t.until(`${key} to be saved`, () => t.video(key) && t.video(key).status === 'done', seconds);
 
 async function main() {
@@ -139,7 +141,7 @@ async function main() {
     assert.deepEqual(p.chapters.map((c) => c.tags.title), ['Minecraft', 'Chess']);
     assert.match(t.read(v.file.replace('.mp4', '.Chat.en.srt')), /Fan: \u3053\u3093\u306b\u3061\u306f/);
     assert.ok(t.files().includes(v.file.replace('.mp4', '-thumb.jpg')), 'a picture from the video itself');
-    assert.deepEqual(fs.readdirSync(path.join(t.media, '.working')), ['.ignore'], 'nothing is left over');
+    await tidy();
   });
 
   await t.step('a restart during a recording loses nothing', async () => {
@@ -496,7 +498,7 @@ async function inArchives(fake) {
     assert.ok(!t.store().archives[other]);
     assert.equal(t.video('yeeeeeeeee01').status, 'done');
     assert.equal(t.video('yeeeeeeeee02').status, 'removed');
-    assert.deepEqual(fs.readdirSync(path.join(t.media, '.working')), ['.ignore'], 'nothing is left over');
+    await tidy();
   });
 }
 
